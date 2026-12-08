@@ -1,0 +1,154 @@
+import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { ArrowRight, Cpu, Database, HardDrive, Loader2, Network, RefreshCw } from 'lucide-react';
+import { api } from '../api/client';
+
+export default function SystemStatusPage({ onRefreshHealth }) {
+  const [health, setHealth] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [warming, setWarming] = useState(false);
+  const [warmupMsg, setWarmupMsg] = useState('');
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      const data = await api.getHealth();
+      setHealth(data);
+      if (onRefreshHealth) onRefreshHealth();
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    load();
+  }, []);
+
+  const handleWarmup = async () => {
+    setWarming(true);
+    setWarmupMsg('');
+    try {
+      const res = await api.warmupOcr('ar');
+      setWarmupMsg(`تم تحميل نماذج PaddleOCR العربية والإنجليزية بنجاح (${res.lang}).`);
+      await load();
+    } catch (err) {
+      setWarmupMsg(`خطأ في تهيئة النماذج: ${err.message}`);
+    } finally {
+      setWarming(false);
+    }
+  };
+
+  return (
+    <main className="page-container" style={{ maxWidth: 920 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <Link to="/" className="btn btn-sm">
+            <ArrowRight size={14} /> الرئيسية
+          </Link>
+          <h1 style={{ margin: 0, fontSize: 20 }}>تشخيص النظام والتشغيل المحلي</h1>
+        </div>
+        <button className="btn btn-sm" onClick={load} disabled={loading}>
+          <RefreshCw size={14} className={loading ? 'spin' : ''} /> تحديث
+        </button>
+      </div>
+
+      {loading && !health ? (
+        <div className="card card-body">جاري فحص مكونات التشغيل المحلي...</div>
+      ) : health ? (
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
+          <section className="card">
+            <div className="card-header">
+              <span className="card-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <HardDrive size={16} /> مجلد الأرشيف (Windows)
+              </span>
+              <span className={`badge ${health.archiveRootAccessible ? 'badge-green' : 'badge-red'}`}>
+                {health.archiveRootAccessible ? 'متاح للقراءة' : 'غير متاح'}
+              </span>
+            </div>
+            <div className="card-body" style={{ fontSize: 13, display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div><strong>المسار:</strong> <span dir="ltr">{health.archiveRoot}</span></div>
+              <div><strong>عدد المشاريع المكتشفة:</strong> {health.diskProjectCount}</div>
+            </div>
+          </section>
+
+          <section className="card">
+            <div className="card-header">
+              <span className="card-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Cpu size={16} /> محرك PaddleOCR المحلي
+              </span>
+              <span className={`badge ${health.ocr?.ok ? 'badge-green' : 'badge-red'}`}>
+                {health.ocr?.ok ? 'متصل' : 'غير متصل'}
+              </span>
+            </div>
+            <div className="card-body" style={{ fontSize: 13, display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div><strong>المحرك:</strong> <span dir="ltr">{health.ocr?.engine || 'paddleocr'}</span></div>
+              {health.ocr?.ok ? (
+                <>
+                  <div>
+                    <strong>النماذج المحملة بالذاكرة:</strong>{' '}
+                    {health.ocr.loadedLanguages?.length
+                      ? health.ocr.loadedLanguages.join(', ')
+                      : 'تحميل كسول (تُحمَّل عند أول تحديد أو بالتهيئة المسبقة)'}
+                  </div>
+                  <div><strong>مجلد النماذج:</strong> <span dir="ltr">{health.ocr.modelsDir}</span></div>
+                  <button className="btn btn-sm btn-dark" onClick={handleWarmup} disabled={warming}>
+                    {warming && <Loader2 size={14} className="spin" />}
+                    {warming ? 'جاري تحميل نماذج العربية والإنجليزية...' : 'تهيئة نماذج العربية والإنجليزية مسبقاً'}
+                  </button>
+                </>
+              ) : (
+                <div className="alert alert-danger" dir="ltr">{health.ocr?.error}</div>
+              )}
+              {warmupMsg && <div className="alert alert-success">{warmupMsg}</div>}
+            </div>
+          </section>
+
+          <section className="card">
+            <div className="card-header">
+              <span className="card-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Database size={16} /> قاعدة بيانات SQLite
+              </span>
+              <span className="badge badge-green">وضع WAL</span>
+            </div>
+            <div className="card-body" style={{ fontSize: 13, display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div><strong>الملف:</strong> <span dir="ltr">{health.dbPath}</span></div>
+              <div><strong>الحجم:</strong> {(health.dbSizeBytes / 1024).toFixed(1)} كيلوبايت</div>
+              <div>
+                <strong>الفصول المحفوظة:</strong> {health.stats?.chapterCount || 0} (
+                {health.stats?.confirmedCount || 0} مؤكد)
+              </div>
+            </div>
+          </section>
+
+          <section className="card">
+            <div className="card-header">
+              <span className="card-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Network size={16} /> روابط التشغيل على الشبكة المحلية (LAN)
+              </span>
+            </div>
+            <div className="card-body" style={{ fontSize: 13, display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {health.lanUrls?.length ? (
+                health.lanUrls.map((url) => (
+                  <code
+                    key={url}
+                    dir="ltr"
+                    style={{
+                      background: 'var(--surface-muted)',
+                      padding: '5px 8px',
+                      borderRadius: 5,
+                      border: '1px solid var(--border)',
+                    }}
+                  >
+                    {url}
+                  </code>
+                ))
+              ) : (
+                <div>لم يتم اكتشاف واجهة شبكة محلية (استخدم <span dir="ltr">http://localhost:3000</span>)</div>
+              )}
+            </div>
+          </section>
+        </div>
+      ) : null}
+    </main>
+  );
+}

@@ -1,0 +1,470 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { ArrowRight, FileSpreadsheet, HelpCircle, Settings } from 'lucide-react';
+import { api } from '../api/client';
+import ChapterSidebar from '../components/ChapterSidebar';
+import ImageCanvasViewer from '../components/ImageCanvasViewer';
+import DynamicEntryForm from '../components/DynamicEntryForm';
+import ExportModal from '../components/ExportModal';
+
+export default function WorkspacePage() {
+  const { projectName, filmId } = useParams();
+  const navigate = useNavigate();
+  const decodedProject = decodeURIComponent(projectName || '');
+  const filmNumber = Number(filmId);
+
+  const [filmsList, setFilmsList] = useState([]);
+  const [fields, setFields] = useState([]);
+  const [chapters, setChapters] = useState([]);
+  const [activeChapterIdx, setActiveChapterIdx] = useState(1);
+  const [chapterPageIdx, setChapterPageIdx] = useState(0);
+  const [activeFieldIdx, setActiveFieldIdx] = useState(0);
+  const [focusTick, setFocusTick] = useState(0);
+
+  const [formValues, setFormValues] = useState({});
+  const [formBoxes, setFormBoxes] = useState([]);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [ocrLoadingFieldId, setOcrLoadingFieldId] = useState(null);
+  const [ocrMessage, setOcrMessage] = useState(null);
+  const [error, setError] = useState('');
+  const [showShortcuts, setShowShortcuts] = useState(false);
+  const [showExport, setShowExport] = useState(false);
+  const [autoAdvanceChapter, setAutoAdvanceChapter] = useState(true);
+
+  const loadWorkspace = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const [filmData, allFilmsData] = await Promise.all([
+        api.getFilmChapters(decodedProject, filmNumber),
+        api.getFilms(decodedProject),
+      ]);
+      setFields(filmData.fields || []);
+      setChapters(filmData.chapters || []);
+      setFilmsList(allFilmsData.films || []);
+
+      const firstPending = (filmData.chapters || []).find(
+        (c) => c.entry?.status !== 'confirmed'
+      );
+      const initialCh = firstPending
+        ? firstPending.chapterIndex
+        : filmData.chapters?.[0]?.chapterIndex || 1;
+      setActiveChapterIdx(initialCh);
+      setChapterPageIdx(0);
+      setActiveFieldIdx(0);
+      setFocusTick((t) => t + 1);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [decodedProject, filmNumber]);
+
+  useEffect(() => {
+    loadWorkspace();
+  }, [loadWorkspace]);
+
+  const activeChapter =
+    chapters.find((c) => c.chapterIndex === activeChapterIdx) || chapters[0] || null;
+  const currentPage = activeChapter?.pages?.[chapterPageIdx] || activeChapter?.pages?.[0] || null;
+
+  useEffect(() => {
+    if (!activeChapter) return;
+    setFormValues({ ...(activeChapter.entry?.values || {}) });
+    setFormBoxes([...(activeChapter.entry?.boxes || [])]);
+    setOcrMessage(null);
+  }, [activeChapterIdx, activeChapter?.chapterIndex]);
+
+  const selectChapter = useCallback(
+    (nextChapterIndex) => {
+      if (nextChapterIndex < 1 || nextChapterIndex > chapters.length) return;
+      setActiveChapterIdx(nextChapterIndex);
+      setChapterPageIdx(0);
+      setActiveFieldIdx(0);
+      setFocusTick((t) => t + 1);
+    },
+    [chapters.length]
+  );
+
+  const persistChapter = useCallback(
+    async (status, valuesOverride = null, boxesOverride = null) => {
+      if (!activeChapter) return null;
+      setSaving(true);
+      try {
+        const vals = valuesOverride || formValues;
+        const bxs = boxesOverride || formBoxes;
+        const refFile = currentPage?.filename || activeChapter.startFilename;
+        const res = await api.saveChapterEntry(
+          decodedProject,
+          filmNumber,
+          activeChapter.chapterIndex,
+          {
+            status,
+            referenceFilename: refFile,
+            values: vals,
+            boxes: bxs,
+          }
+        );
+
+        setChapters((prev) =>
+          prev.map((ch) =>
+            ch.chapterIndex === activeChapter.chapterIndex
+              ? {
+                  ...ch,
+                  entry: {
+                    status: res.entryStatus,
+                    referenceFilename: refFile,
+                    updatedAt: res.updatedAt,
+                    values: { ...vals },
+                    boxes: [...bxs],
+                  },
+                }
+              : ch
+          )
+        );
+        return res;
+      } catch (err) {
+        setOcrMessage({ type: 'error', text: `فشل الحفظ: ${err.message}` });
+        return null;
+      } finally {
+        setSaving(false);
+      }
+    },
+    [activeChapter, formValues, formBoxes, currentPage, decodedProject, filmNumber]
+  );
+
+  const handleBoxDrawn = async (box) => {
+    if (!currentPage || !activeChapter) return;
+    const field = fields.find((f) => f.id === box.fieldId);
+    if (!field) return;
+
+    const nextBoxes = [
+      ...formBoxes.filter((b) => b.fieldId !== box.fieldId),
+      box,
+    ];
+    setFormBoxes(nextBoxes);
+    setOcrLoadingFieldId(field.id);
+    setOcrMessage(null);
+
+    try {
+      const res = await api.ocrRegion({
+        project: decodedProject,
+        filmId: filmNumber,
+        filename: currentPage.filename,
+        fieldId: field.id,
+        ocrLang: field.ocrLang || 'ara+eng',
+        box: {
+          x: box.x,
+          y: box.y,
+          width: box.width,
+          height: box.height,
+        },
+      });
+
+      const extracted = res.text || '';
+      const nextValues = { ...formValues, [field.id]: extracted };
+      setFormValues(nextValues);
+      setOcrMessage({
+        type: 'success',
+        text: extracted
+          ? `تم الاستخراج (${res.durationMs}ms): "${extracted}" — اضغط Enter للتأكيد والانتقال للحقل التالي`
+          : `انتهت القراءة (${res.durationMs}ms) — لم يتم اكتشاف نص، يمكنك الكتابة يدوياً.`,
+      });
+      // Restore focus to the active input immediately so pressing Enter advances right away
+      setFocusTick((t) => t + 1);
+
+      await persistChapter(
+        activeChapter.entry?.status === 'confirmed' ? 'confirmed' : 'draft',
+        nextValues,
+        nextBoxes
+      );
+    } catch (err) {
+      setOcrMessage({ type: 'error', text: err.message });
+    } finally {
+      setOcrLoadingFieldId(null);
+      setFocusTick((t) => t + 1);
+    }
+  };
+
+  const handleClearActiveBox = async (fieldId) => {
+    const nextBoxes = formBoxes.filter((b) => b.fieldId !== fieldId);
+    setFormBoxes(nextBoxes);
+    if (activeChapter) {
+      await persistChapter(
+        activeChapter.entry?.status === 'confirmed' ? 'confirmed' : 'draft',
+        formValues,
+        nextBoxes
+      );
+    }
+  };
+
+  const handleConfirmFieldAndAdvance = useCallback(
+    async (idx) => {
+      if (!fields.length) return;
+      if (idx < fields.length - 1) {
+        // Move focus immediately to the next field without waiting for async persistence
+        setActiveFieldIdx(idx + 1);
+        setFocusTick((t) => t + 1);
+        persistChapter(
+          activeChapter?.entry?.status === 'confirmed' ? 'confirmed' : 'draft'
+        );
+      } else {
+        const res = await persistChapter('confirmed');
+        if (res && autoAdvanceChapter && activeChapterIdx < chapters.length) {
+          selectChapter(activeChapterIdx + 1);
+        } else if (res) {
+          setOcrMessage({ type: 'success', text: `تم تأكيد الفصل ${activeChapterIdx}.` });
+        }
+      }
+    },
+    [
+      fields.length,
+      activeChapter,
+      activeChapterIdx,
+      chapters.length,
+      autoAdvanceChapter,
+      persistChapter,
+      selectChapter,
+    ]
+  );
+
+  const handleConfirmChapter = useCallback(async () => {
+    const res = await persistChapter('confirmed');
+    if (res && autoAdvanceChapter && activeChapterIdx < chapters.length) {
+      selectChapter(activeChapterIdx + 1);
+    } else if (res) {
+      setOcrMessage({ type: 'success', text: `تم تأكيد الفصل ${activeChapterIdx}.` });
+    }
+  }, [persistChapter, autoAdvanceChapter, activeChapterIdx, chapters.length, selectChapter]);
+
+  const handleClearChapter = () => {
+    setFormValues({});
+    setFormBoxes([]);
+    setOcrMessage(null);
+    setActiveFieldIdx(0);
+    setFocusTick((t) => t + 1);
+  };
+
+  // Keyboard navigation shortcuts (and global Enter fallback when focus is on canvas)
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        e.preventDefault();
+        handleConfirmChapter();
+        return;
+      }
+
+      const tag = e.target?.tagName;
+      if (['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON', 'A'].includes(tag)) return;
+
+      if (e.key === 'Enter' && fields.length > 0) {
+        e.preventDefault();
+        handleConfirmFieldAndAdvance(activeFieldIdx);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        setChapterPageIdx((p) => Math.max(0, p - 1));
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        setChapterPageIdx((p) =>
+          Math.min((activeChapter?.pages?.length || 1) - 1, p + 1)
+        );
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        setChapterPageIdx(0);
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        setChapterPageIdx(Math.max(0, (activeChapter?.pages?.length || 1) - 1));
+      } else if (e.key === 'PageUp') {
+        e.preventDefault();
+        selectChapter(activeChapterIdx - 1);
+      } else if (e.key === 'PageDown') {
+        e.preventDefault();
+        selectChapter(activeChapterIdx + 1);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    activeChapter,
+    activeChapterIdx,
+    activeFieldIdx,
+    fields.length,
+    selectChapter,
+    handleConfirmChapter,
+    handleConfirmFieldAndAdvance,
+  ]);
+
+  const confirmedCount = chapters.filter((c) => c.entry?.status === 'confirmed').length;
+  const boxesOnCurrentPage = formBoxes.filter(
+    (b) => b.pageFilename === currentPage?.filename
+  );
+
+  if (loading) {
+    return (
+      <div className="page-container" style={{ color: 'var(--text-subtle)' }}>
+        جاري تحميل فصول الفيلم والصور الممسوحة...
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="page-container">
+        <div className="alert alert-danger" style={{ marginBottom: 12 }}>
+          {error}
+        </div>
+        <Link to="/" className="btn">
+          <ArrowRight size={14} /> العودة للرئيسية
+        </Link>
+      </div>
+    );
+  }
+
+  return (
+    <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+      {/* Workspace Subbar */}
+      <div className="workspace-subbar">
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <Link to="/" className="btn btn-sm">
+            <ArrowRight size={13} /> المشاريع
+          </Link>
+          <span style={{ fontSize: 13, fontWeight: 700 }}>{decodedProject}</span>
+          <span style={{ color: 'var(--text-subtle)' }}>/</span>
+          <select
+            className="input"
+            style={{ width: 125, padding: '4px 8px', fontSize: 13, fontWeight: 600 }}
+            value={filmNumber}
+            onChange={(e) =>
+              navigate(
+                `/projects/${encodeURIComponent(decodedProject)}/films/${e.target.value}`
+              )
+            }
+          >
+            {filmsList.map((f) => (
+              <option key={f.filmNumber} value={f.filmNumber}>
+                فيلم {f.filmNumber}
+              </option>
+            ))}
+          </select>
+          <span className="badge badge-blue">
+            {confirmedCount} / {chapters.length} فصل مؤكد
+          </span>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <Link
+            to={`/projects/${encodeURIComponent(decodedProject)}/fields`}
+            className="btn btn-sm"
+          >
+            <Settings size={13} /> الحقول
+          </Link>
+          <button className="btn btn-sm" onClick={() => setShowShortcuts((s) => !s)}>
+            <HelpCircle size={13} /> الاختصارات
+          </button>
+          <button className="btn btn-success btn-sm" onClick={() => setShowExport(true)}>
+            <FileSpreadsheet size={13} /> تصدير (.xlsx)
+          </button>
+        </div>
+      </div>
+
+      {showShortcuts && (
+        <div
+          style={{
+            background: '#eff6ff',
+            borderBottom: '1px solid #bfdbfe',
+            padding: '7px 16px',
+            fontSize: 12,
+            color: '#1e3a8a',
+            display: 'flex',
+            gap: 18,
+            flexWrap: 'wrap',
+          }}
+        >
+          <span><strong>Enter</strong>: حفظ الحقل والانتقال للحقل التالي (يؤكد الفصل في الحقل الأخير)</span>
+          <span><strong>Ctrl+Enter</strong>: تأكيد الفصل فوراً</span>
+          <span><strong>عجلة الفأرة</strong>: تكبير/تصغير عند المؤشر</span>
+          <span><strong>Space + سحب / زر أيمن</strong>: تحريك الصورة</span>
+          <span><strong>→ / ←</strong>: الصفحة السابقة / التالية (خارج حقول الإدخال)</span>
+          <span><strong>Home / End</strong>: أول / آخر صفحة بالفصل</span>
+          <span><strong>PgUp / PgDn</strong>: الفصل السابق / التالي</span>
+        </div>
+      )}
+
+      {/* Split Screen */}
+      <div className="workspace-main">
+        <ChapterSidebar
+          chapters={chapters}
+          activeChapterIndex={activeChapter?.chapterIndex}
+          onSelectChapter={selectChapter}
+          collapsed={sidebarCollapsed}
+          onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
+        />
+
+        <ImageCanvasViewer
+          imageUrl={currentPage?.imageUrl}
+          filename={currentPage?.filename || ''}
+          chapterIndex={activeChapter?.chapterIndex || 1}
+          totalChapters={chapters.length}
+          chapterPageIndex={chapterPageIdx}
+          chapterTotalPages={activeChapter?.pages?.length || 0}
+          onFirstPage={() => setChapterPageIdx(0)}
+          onPrevPage={() => setChapterPageIdx((p) => Math.max(0, p - 1))}
+          onNextPage={() =>
+            setChapterPageIdx((p) =>
+              Math.min((activeChapter?.pages?.length || 1) - 1, p + 1)
+            )
+          }
+          onLastPage={() =>
+            setChapterPageIdx(Math.max(0, (activeChapter?.pages?.length || 1) - 1))
+          }
+          onPrevChapter={() => selectChapter((activeChapter?.chapterIndex || 1) - 1)}
+          onNextChapter={() => selectChapter((activeChapter?.chapterIndex || 1) + 1)}
+          fields={fields}
+          activeFieldIndex={activeFieldIdx}
+          boxesOnPage={boxesOnCurrentPage}
+          onSelectFieldIndex={(idx) => {
+            setActiveFieldIdx(idx);
+            setFocusTick((t) => t + 1);
+          }}
+          onBoxDrawn={handleBoxDrawn}
+          onClearActiveBox={handleClearActiveBox}
+          ocrBusy={ocrLoadingFieldId !== null}
+        />
+
+        <DynamicEntryForm
+          projectName={decodedProject}
+          chapter={activeChapter}
+          currentFilename={currentPage?.filename || ''}
+          fields={fields}
+          values={formValues}
+          boxes={formBoxes}
+          activeFieldIndex={activeFieldIdx}
+          focusTick={focusTick}
+          onSelectFieldIndex={setActiveFieldIdx}
+          onChangeValue={(fieldId, val) =>
+            setFormValues((prev) => ({ ...prev, [fieldId]: val }))
+          }
+          onConfirmFieldAndAdvance={handleConfirmFieldAndAdvance}
+          onSaveDraft={() => persistChapter('draft')}
+          onConfirmChapter={handleConfirmChapter}
+          onClearChapter={handleClearChapter}
+          ocrLoadingFieldId={ocrLoadingFieldId}
+          ocrMessage={ocrMessage}
+          saving={saving}
+          autoAdvanceChapter={autoAdvanceChapter}
+          onToggleAutoAdvance={setAutoAdvanceChapter}
+        />
+      </div>
+
+      <ExportModal
+        isOpen={showExport}
+        onClose={() => setShowExport(false)}
+        projectName={decodedProject}
+        filmNumber={filmNumber}
+      />
+    </div>
+  );
+}

@@ -1,0 +1,11 @@
+node_modules/
+client/node_modules/
+client/dist/
+data/vide.db
+data/vide.db-shm
+data/vide.db-wal
+data/exports/
+ocr-service/.venv/
+ocr-service/models/
+runtime/
+.env

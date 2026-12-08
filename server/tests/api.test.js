@@ -1,0 +1,149 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
+const path = require('node:path');
+const fs = require('node:fs');
+const ExcelJS = require('exceljs');
+
+const ROOT = path.resolve(__dirname, '..', '..');
+const TEST_PORT = 3499;
+const TEST_DB = path.join(ROOT, 'data', 'test_vide.db');
+
+test('Express API end-to-end: projects, dynamic fields, chapters, save, and xlsx export', async () => {
+  for (const suffix of ['', '-wal', '-shm']) {
+    if (fs.existsSync(TEST_DB + suffix)) fs.unlinkSync(TEST_DB + suffix);
+  }
+
+  const serverProc = spawn('node', ['server/index.js'], {
+    cwd: ROOT,
+    env: {
+      ...process.env,
+      PORT: String(TEST_PORT),
+      HOST: '127.0.0.1',
+      ARCHIVE_ROOT: path.join(ROOT, 'sample_archive'),
+      DB_PATH: TEST_DB,
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+
+  try {
+    // Wait for server to bind
+    const baseUrl = `http://127.0.0.1:${TEST_PORT}`;
+    let ready = false;
+    for (let i = 0; i < 30; i++) {
+      try {
+        const r = await fetch(`${baseUrl}/api/health`);
+        if (r.ok) {
+          ready = true;
+          break;
+        }
+      } catch {
+        // retry
+      }
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    assert.equal(ready, true, 'Express server did not start in time');
+
+    // 1. Health
+    const healthRes = await fetch(`${baseUrl}/api/health`);
+    const health = await healthRes.json();
+    assert.equal(health.archiveRootAccessible, true);
+    assert.ok(health.diskProjectCount >= 1);
+
+    // 2. Projects
+    const projRes = await fetch(`${baseUrl}/api/projects`);
+    const projData = await projRes.json();
+    assert.ok(projData.projects.some((p) => p.name === 'Contract_2026_Alpha'));
+
+    // 3. Configure dynamic fields
+    const fieldsPut = await fetch(
+      `${baseUrl}/api/projects/Contract_2026_Alpha/fields`,
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fields: [
+            { label: 'Project ID', ocrLang: 'eng', isRequired: true },
+            { label: 'Project Name', ocrLang: 'ara+eng', isRequired: true },
+            { label: 'Engineer Name', ocrLang: 'ara+eng', isRequired: false },
+          ],
+        }),
+      }
+    );
+    const savedFields = await fieldsPut.json();
+    assert.equal(savedFields.fields.length, 3);
+    assert.equal(savedFields.fields[0].colorHex, '#EF4444');
+    assert.equal(savedFields.fields[1].colorHex, '#22C55E');
+    assert.equal(savedFields.fields[2].colorHex, '#A855F7');
+
+    // 4. Parse chapters for Film 1
+    const chRes = await fetch(
+      `${baseUrl}/api/projects/Contract_2026_Alpha/films/1/chapters`
+    );
+    const chData = await chRes.json();
+    assert.equal(chData.chapterCount, 2);
+    assert.equal(chData.totalPages, 4);
+
+    // 5. Fetch scan image
+    const imgRes = await fetch(
+      `${baseUrl}/api/projects/Contract_2026_Alpha/films/1/image/0001.jpg`
+    );
+    assert.equal(imgRes.status, 200);
+    assert.equal(imgRes.headers.get('content-type'), 'image/jpeg');
+
+    // 6. Save Chapter 1
+    const f0 = savedFields.fields[0].id;
+    const f1 = savedFields.fields[1].id;
+    const f2 = savedFields.fields[2].id;
+    const saveRes = await fetch(
+      `${baseUrl}/api/projects/Contract_2026_Alpha/films/1/chapters/1`,
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          status: 'confirmed',
+          referenceFilename: '0001.jpg',
+          values: {
+            [f0]: 'PRJ-2026-104',
+            [f1]: 'Cairo Metro Phase 4 - المرحلة الرابعة',
+            [f2]: 'Eng. Ahmed Hassan',
+          },
+          boxes: [
+            { fieldId: f0, pageFilename: '0001.jpg', x: 0.1, y: 0.12, width: 0.4, height: 0.04 },
+          ],
+        }),
+      }
+    );
+    const saveJson = await saveRes.json();
+    assert.equal(saveJson.entryStatus, 'confirmed');
+
+    // 7. Export Excel (.xlsx) and verify workbook content
+    const expRes = await fetch(
+      `${baseUrl}/api/projects/Contract_2026_Alpha/export?filmId=1`
+    );
+    assert.equal(expRes.status, 200);
+    const buf = Buffer.from(await expRes.arrayBuffer());
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(buf);
+    const sheet = wb.getWorksheet('البيانات المستخرجة');
+    assert.ok(sheet);
+    assert.equal(sheet.getRow(1).getCell(6).value, 'Project ID');
+    assert.equal(sheet.getRow(2).getCell(6).value, 'PRJ-2026-104');
+    assert.equal(
+      sheet.getRow(2).getCell(7).value,
+      'Cairo Metro Phase 4 - المرحلة الرابعة'
+    );
+  } finally {
+    serverProc.kill();
+    await new Promise((r) => setTimeout(r, 300));
+    for (const suffix of ['', '-wal', '-shm']) {
+      if (fs.existsSync(TEST_DB + suffix)) {
+        try {
+          fs.unlinkSync(TEST_DB + suffix);
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }
+});
