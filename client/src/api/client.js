@@ -28,6 +28,14 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ lang }),
     }),
+  getArchiveRoot: () => request('/api/settings/archive-root'),
+  setArchiveRoot: (archiveRoot) =>
+    request('/api/settings/archive-root', {
+      method: 'PUT',
+      body: JSON.stringify({ archiveRoot }),
+    }),
+  browseDirectory: (dirPath = '') =>
+    request(`/api/settings/browse?path=${encodeURIComponent(dirPath)}`),
   getProjects: () => request('/api/projects'),
   getProjectFields: (project) =>
     request(`/api/projects/${encodeURIComponent(project)}/fields`),

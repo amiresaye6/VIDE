@@ -1,13 +1,24 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Cpu, Database, HardDrive, Loader2, Network, RefreshCw } from 'lucide-react';
+import {
+  ArrowRight,
+  Cpu,
+  Database,
+  FolderCog,
+  HardDrive,
+  Loader2,
+  Network,
+  RefreshCw,
+} from 'lucide-react';
 import { api } from '../api/client';
+import ArchiveRootModal from '../components/ArchiveRootModal';
 
 export default function SystemStatusPage({ onRefreshHealth }) {
   const [health, setHealth] = useState(null);
   const [loading, setLoading] = useState(true);
   const [warming, setWarming] = useState(false);
   const [warmupMsg, setWarmupMsg] = useState('');
+  const [rootModalOpen, setRootModalOpen] = useState(false);
 
   const load = async () => {
     setLoading(true);
@@ -65,9 +76,14 @@ export default function SystemStatusPage({ onRefreshHealth }) {
                 {health.archiveRootAccessible ? 'متاح للقراءة' : 'غير متاح'}
               </span>
             </div>
-            <div className="card-body" style={{ fontSize: 13, display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <div className="card-body" style={{ fontSize: 13, display: 'flex', flexDirection: 'column', gap: 8 }}>
               <div><strong>المسار:</strong> <span dir="ltr">{health.archiveRoot}</span></div>
               <div><strong>عدد المشاريع المكتشفة:</strong> {health.diskProjectCount}</div>
+              <div>
+                <button className="btn btn-sm" onClick={() => setRootModalOpen(true)}>
+                  <FolderCog size={14} /> تغيير مسار المشاريع
+                </button>
+              </div>
             </div>
           </section>
 
@@ -149,6 +165,13 @@ export default function SystemStatusPage({ onRefreshHealth }) {
           </section>
         </div>
       ) : null}
+
+      <ArchiveRootModal
+        isOpen={rootModalOpen}
+        onClose={() => setRootModalOpen(false)}
+        currentRoot={health?.archiveRoot || ''}
+        onUpdated={() => load()}
+      />
     </main>
   );
 }

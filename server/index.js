@@ -10,6 +10,7 @@ const projectRoutes = require('./routes/projectRoutes');
 const filmRoutes = require('./routes/filmRoutes');
 const ocrRoutes = require('./routes/ocrRoutes');
 const exportRoutes = require('./routes/exportRoutes');
+const settingsRoutes = require('./routes/settingsRoutes');
 
 const app = express();
 
@@ -20,6 +21,7 @@ app.use(cors());
 app.use(express.json({ limit: '5mb' }));
 
 app.use('/api/health', healthRoutes);
+app.use('/api/settings', settingsRoutes);
 app.use('/api/projects', projectRoutes);
 app.use('/api/projects', filmRoutes);
 app.use('/api/projects', exportRoutes);

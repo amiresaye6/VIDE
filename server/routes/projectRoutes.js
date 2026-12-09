@@ -97,6 +97,7 @@ router.post('/:project/fields/copy', (req, res, next) => {
       sourceFields.map((f) => ({
         label: f.label,
         fieldKey: f.fieldKey,
+        fieldType: f.fieldType || 'text',
         ocrLang: f.ocrLang,
         isRequired: f.isRequired,
       }))

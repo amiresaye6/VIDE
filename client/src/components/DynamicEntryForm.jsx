@@ -1,12 +1,11 @@
 import React, { useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
-import { Check, Loader2, RotateCcw, Save, Settings } from 'lucide-react';
-
-function formatLangLabel(ocrLang) {
-  if (ocrLang === 'ara') return 'عربي';
-  if (ocrLang === 'eng') return 'إنجليزي/أرقام';
-  return 'عربي + إنجليزي';
-}
+import { AlertCircle, Calendar, Check, Loader2, RotateCcw, Save, Settings } from 'lucide-react';
+import {
+  getFieldTypeLabel,
+  parseCalendarDate,
+  validateFieldValue,
+} from '../utils/fieldValidator';
 
 export default function DynamicEntryForm({
   projectName,
@@ -17,6 +16,7 @@ export default function DynamicEntryForm({
   boxes,
   activeFieldIndex,
   focusTick,
+  validationErrors = {},
   onSelectFieldIndex,
   onChangeValue,
   onConfirmFieldAndAdvance,
@@ -124,13 +124,25 @@ export default function DynamicEntryForm({
           const isActive = idx === activeFieldIndex;
           const isOcrBusy = ocrLoadingFieldId === field.id;
           const box = boxes.find((b) => b.fieldId === field.id);
+          const fType = field.fieldType || 'text';
+          const rawVal = values[field.id] ?? '';
+
+          // Live format validation + confirm-time required validation
+          const liveTypeError = validateFieldValue(field, rawVal, false);
+          const fieldError = liveTypeError || validationErrors[field.id] || null;
+          const isoDateValue = fType === 'date' ? parseCalendarDate(rawVal) || '' : '';
 
           return (
             <div
               key={field.id}
               className={`field-card ${isActive ? 'active' : ''}`}
               style={{
-                borderColor: isActive ? field.colorHex : undefined,
+                borderColor: fieldError
+                  ? 'var(--danger)'
+                  : isActive
+                  ? field.colorHex
+                  : undefined,
+                background: fieldError ? '#fef2f2' : undefined,
               }}
               onClick={() => onSelectFieldIndex(idx)}
             >
@@ -146,54 +158,159 @@ export default function DynamicEntryForm({
                   </span>
                   {field.isRequired && <span style={{ color: 'var(--danger)' }}>*</span>}
                 </div>
-                <span style={{ fontSize: 11, color: 'var(--text-subtle)' }}>
-                  {isOcrBusy
-                    ? 'جاري القراءة...'
-                    : box
-                    ? `من: ${box.pageFilename}`
-                    : formatLangLabel(field.ocrLang)}
-                </span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                  {fType !== 'text' && (
+                    <span className="badge badge-gray" style={{ fontSize: 10, padding: '1px 6px' }}>
+                      {fType === 'date'
+                        ? 'تاريخ'
+                        : fType === 'number'
+                        ? 'رقم'
+                        : fType === 'code'
+                        ? 'كود'
+                        : 'نص طويل'}
+                    </span>
+                  )}
+                  <span style={{ fontSize: 11, color: 'var(--text-subtle)' }}>
+                    {isOcrBusy
+                      ? 'جاري القراءة...'
+                      : box
+                      ? `من: ${box.pageFilename}`
+                      : getFieldTypeLabel(fType)}
+                  </span>
+                </div>
               </div>
 
-              <div style={{ position: 'relative' }}>
-                <input
-                  ref={(el) => {
-                    inputRefs.current[idx] = el;
-                  }}
-                  type="text"
-                  dir="auto"
-                  className="input"
-                  value={values[field.id] ?? ''}
-                  placeholder={
-                    isOcrBusy
-                      ? 'جاري استخراج النص...'
-                      : `اكتب القيمة أو حدد مربعاً لـ ${field.label}...`
-                  }
-                  onFocus={() => onSelectFieldIndex(idx)}
-                  onChange={(e) => onChangeValue(field.id, e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && !e.shiftKey) {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      onConfirmFieldAndAdvance(idx);
-                    }
-                  }}
-                  style={{ paddingInlineEnd: isOcrBusy ? 32 : 10 }}
-                />
-                {isOcrBusy && (
-                  <Loader2
-                    size={15}
-                    className="spin"
+              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                <div style={{ position: 'relative', flex: 1 }}>
+                  {fType === 'textarea' ? (
+                    <textarea
+                      ref={(el) => {
+                        inputRefs.current[idx] = el;
+                      }}
+                      rows={2}
+                      dir="auto"
+                      className="input"
+                      value={rawVal}
+                      placeholder={
+                        isOcrBusy
+                          ? 'جاري استخراج النص...'
+                          : `اكتب القيمة أو حدد مربعاً لـ ${field.label}...`
+                      }
+                      onFocus={() => onSelectFieldIndex(idx)}
+                      onChange={(e) => onChangeValue(field.id, e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && !e.shiftKey) {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          onConfirmFieldAndAdvance(idx);
+                        }
+                      }}
+                      style={{
+                        resize: 'vertical',
+                        paddingInlineEnd: isOcrBusy ? 32 : 10,
+                        borderColor: fieldError ? 'var(--danger)' : undefined,
+                      }}
+                    />
+                  ) : (
+                    <input
+                      ref={(el) => {
+                        inputRefs.current[idx] = el;
+                      }}
+                      type="text"
+                      inputMode={fType === 'number' ? 'decimal' : 'text'}
+                      dir={fType === 'number' || fType === 'date' || fType === 'code' ? 'ltr' : 'auto'}
+                      className="input"
+                      value={rawVal}
+                      placeholder={
+                        isOcrBusy
+                          ? 'جاري استخراج النص...'
+                          : fType === 'date'
+                          ? 'YYYY-MM-DD أو DD/MM/YYYY...'
+                          : fType === 'number'
+                          ? 'أدخل أرقاماً فقط...'
+                          : `اكتب القيمة أو حدد مربعاً لـ ${field.label}...`
+                      }
+                      onFocus={() => onSelectFieldIndex(idx)}
+                      onChange={(e) => onChangeValue(field.id, e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && !e.shiftKey) {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          onConfirmFieldAndAdvance(idx);
+                        }
+                      }}
+                      style={{
+                        paddingInlineEnd: isOcrBusy ? 32 : 10,
+                        borderColor: fieldError ? 'var(--danger)' : undefined,
+                      }}
+                    />
+                  )}
+
+                  {isOcrBusy && (
+                    <Loader2
+                      size={15}
+                      className="spin"
+                      style={{
+                        position: 'absolute',
+                        insetInlineEnd: 9,
+                        top: '50%',
+                        marginTop: -7,
+                        color: field.colorHex,
+                      }}
+                    />
+                  )}
+                </div>
+
+                {fType === 'date' && (
+                  <label
+                    className="btn btn-sm"
                     style={{
-                      position: 'absolute',
-                      insetInlineEnd: 9,
-                      top: '50%',
-                      marginTop: -7,
-                      color: field.colorHex,
+                      position: 'relative',
+                      padding: '7px 9px',
+                      cursor: 'pointer',
+                      flexShrink: 0,
                     }}
-                  />
+                    title="اختيار التاريخ من التقويم"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <Calendar size={15} color="#2563eb" />
+                    <input
+                      type="date"
+                      value={isoDateValue}
+                      onChange={(e) => {
+                        if (e.target.value) {
+                          onChangeValue(field.id, e.target.value);
+                        }
+                      }}
+                      style={{
+                        position: 'absolute',
+                        inset: 0,
+                        opacity: 0,
+                        cursor: 'pointer',
+                        width: '100%',
+                        height: '100%',
+                      }}
+                    />
+                  </label>
                 )}
               </div>
+
+              {fieldError && (
+                <div
+                  style={{
+                    marginTop: 5,
+                    fontSize: 11,
+                    color: 'var(--danger)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    fontWeight: 600,
+                  }}
+                >
+                  <AlertCircle size={12} style={{ flexShrink: 0 }} />
+                  <span>{fieldError}</span>
+                </div>
+              )}
             </div>
           );
         })}

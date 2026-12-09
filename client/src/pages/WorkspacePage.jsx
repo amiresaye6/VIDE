@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowRight, FileSpreadsheet, HelpCircle, Settings } from 'lucide-react';
 import { api } from '../api/client';
+import { validateChapterFields } from '../utils/fieldValidator';
 import ChapterSidebar from '../components/ChapterSidebar';
 import ImageCanvasViewer from '../components/ImageCanvasViewer';
 import DynamicEntryForm from '../components/DynamicEntryForm';
@@ -23,6 +24,7 @@ export default function WorkspacePage() {
 
   const [formValues, setFormValues] = useState({});
   const [formBoxes, setFormBoxes] = useState([]);
+  const [validationErrors, setValidationErrors] = useState({});
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
   const [loading, setLoading] = useState(true);
@@ -75,6 +77,7 @@ export default function WorkspacePage() {
     if (!activeChapter) return;
     setFormValues({ ...(activeChapter.entry?.values || {}) });
     setFormBoxes([...(activeChapter.entry?.boxes || [])]);
+    setValidationErrors({});
     setOcrMessage(null);
   }, [activeChapterIdx, activeChapter?.chapterIndex]);
 
@@ -173,14 +176,9 @@ export default function WorkspacePage() {
           ? `تم الاستخراج (${res.durationMs}ms): "${extracted}" — اضغط Enter للتأكيد والانتقال للحقل التالي`
           : `انتهت القراءة (${res.durationMs}ms) — لم يتم اكتشاف نص، يمكنك الكتابة يدوياً.`,
       });
-      // Restore focus to the active input immediately so pressing Enter advances right away
       setFocusTick((t) => t + 1);
 
-      await persistChapter(
-        activeChapter.entry?.status === 'confirmed' ? 'confirmed' : 'draft',
-        nextValues,
-        nextBoxes
-      );
+      await persistChapter('draft', nextValues, nextBoxes);
     } catch (err) {
       setOcrMessage({ type: 'error', text: err.message });
     } finally {
@@ -193,62 +191,66 @@ export default function WorkspacePage() {
     const nextBoxes = formBoxes.filter((b) => b.fieldId !== fieldId);
     setFormBoxes(nextBoxes);
     if (activeChapter) {
-      await persistChapter(
-        activeChapter.entry?.status === 'confirmed' ? 'confirmed' : 'draft',
-        formValues,
-        nextBoxes
-      );
+      await persistChapter('draft', formValues, nextBoxes);
     }
   };
 
-  const handleConfirmFieldAndAdvance = useCallback(
-    async (idx) => {
-      if (!fields.length) return;
-      if (idx < fields.length - 1) {
-        // Move focus immediately to the next field without waiting for async persistence
-        setActiveFieldIdx(idx + 1);
-        setFocusTick((t) => t + 1);
-        persistChapter(
-          activeChapter?.entry?.status === 'confirmed' ? 'confirmed' : 'draft'
-        );
-      } else {
-        const res = await persistChapter('confirmed');
-        if (res && autoAdvanceChapter && activeChapterIdx < chapters.length) {
-          selectChapter(activeChapterIdx + 1);
-        } else if (res) {
-          setOcrMessage({ type: 'success', text: `تم تأكيد الفصل ${activeChapterIdx}.` });
-        }
-      }
-    },
-    [
-      fields.length,
-      activeChapter,
-      activeChapterIdx,
-      chapters.length,
-      autoAdvanceChapter,
-      persistChapter,
-      selectChapter,
-    ]
-  );
-
   const handleConfirmChapter = useCallback(async () => {
+    const errs = validateChapterFields(fields, formValues, true);
+    if (Object.keys(errs).length > 0) {
+      setValidationErrors(errs);
+      const firstBadIdx = fields.findIndex((f) => Boolean(errs[f.id]));
+      if (firstBadIdx !== -1) {
+        setActiveFieldIdx(firstBadIdx);
+        setFocusTick((t) => t + 1);
+      }
+      setOcrMessage({
+        type: 'error',
+        text: Object.values(errs)[0],
+      });
+      return;
+    }
+
+    setValidationErrors({});
     const res = await persistChapter('confirmed');
     if (res && autoAdvanceChapter && activeChapterIdx < chapters.length) {
       selectChapter(activeChapterIdx + 1);
     } else if (res) {
       setOcrMessage({ type: 'success', text: `تم تأكيد الفصل ${activeChapterIdx}.` });
     }
-  }, [persistChapter, autoAdvanceChapter, activeChapterIdx, chapters.length, selectChapter]);
+  }, [
+    fields,
+    formValues,
+    persistChapter,
+    autoAdvanceChapter,
+    activeChapterIdx,
+    chapters.length,
+    selectChapter,
+  ]);
+
+  const handleConfirmFieldAndAdvance = useCallback(
+    async (idx) => {
+      if (!fields.length) return;
+      if (idx < fields.length - 1) {
+        setActiveFieldIdx(idx + 1);
+        setFocusTick((t) => t + 1);
+        persistChapter('draft');
+      } else {
+        await handleConfirmChapter();
+      }
+    },
+    [fields.length, persistChapter, handleConfirmChapter]
+  );
 
   const handleClearChapter = () => {
     setFormValues({});
     setFormBoxes([]);
+    setValidationErrors({});
     setOcrMessage(null);
     setActiveFieldIdx(0);
     setFocusTick((t) => t + 1);
   };
 
-  // Keyboard navigation shortcuts (and global Enter fallback when focus is on canvas)
   useEffect(() => {
     const onKeyDown = (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
@@ -443,10 +445,17 @@ export default function WorkspacePage() {
           boxes={formBoxes}
           activeFieldIndex={activeFieldIdx}
           focusTick={focusTick}
+          validationErrors={validationErrors}
           onSelectFieldIndex={setActiveFieldIdx}
-          onChangeValue={(fieldId, val) =>
-            setFormValues((prev) => ({ ...prev, [fieldId]: val }))
-          }
+          onChangeValue={(fieldId, val) => {
+            setFormValues((prev) => ({ ...prev, [fieldId]: val }));
+            setValidationErrors((prev) => {
+              if (!prev[fieldId]) return prev;
+              const copy = { ...prev };
+              delete copy[fieldId];
+              return copy;
+            });
+          }}
           onConfirmFieldAndAdvance={handleConfirmFieldAndAdvance}
           onSaveDraft={() => persistChapter('draft')}
           onConfirmChapter={handleConfirmChapter}

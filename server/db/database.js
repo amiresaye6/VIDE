@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const { DatabaseSync } = require('node:sqlite');
 const config = require('../config');
+const { VALID_FIELD_TYPES } = require('../services/fieldValidator');
 
 const FIXED_FIELD_COLORS = [
   '#EF4444', // 1st: Red
@@ -40,7 +41,39 @@ function getDb() {
   dbInstance = new DatabaseSync(config.dbPath);
   const schemaSql = fs.readFileSync(path.join(__dirname, 'schema.sql'), 'utf8');
   dbInstance.exec(schemaSql);
+
+  // Safe migration for existing databases created prior to field_type
+  const cols = dbInstance.prepare('PRAGMA table_info(contract_fields)').all();
+  if (!cols.some((c) => c.name === 'field_type')) {
+    dbInstance.exec(
+      "ALTER TABLE contract_fields ADD COLUMN field_type TEXT NOT NULL DEFAULT 'text'"
+    );
+  }
+
+  // Hydrate persisted archive_root if saved in SQLite
+  const savedRoot = dbInstance
+    .prepare("SELECT value FROM app_settings WHERE key = 'archive_root'")
+    .get();
+  if (savedRoot && savedRoot.value) {
+    config.setArchiveRoot(savedRoot.value);
+  }
+
   return dbInstance;
+}
+
+function getAppSetting(key) {
+  const db = getDb();
+  const row = db.prepare('SELECT value FROM app_settings WHERE key = ?').get(key);
+  return row ? row.value : null;
+}
+
+function setAppSetting(key, value) {
+  const db = getDb();
+  db.prepare(
+    `INSERT INTO app_settings (key, value, updated_at)
+     VALUES (?, ?, CURRENT_TIMESTAMP)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`
+  ).run(key, String(value));
 }
 
 function withTransaction(fn) {
@@ -93,7 +126,8 @@ function getProjectFields(projectName) {
   return db
     .prepare(
       `SELECT id, field_key AS fieldKey, label, sort_order AS sortOrder,
-              color_hex AS colorHex, ocr_lang AS ocrLang, is_required AS isRequired
+              color_hex AS colorHex, field_type AS fieldType,
+              ocr_lang AS ocrLang, is_required AS isRequired
        FROM contract_fields
        WHERE project_id = ?
        ORDER BY sort_order ASC, id ASC`
@@ -125,6 +159,7 @@ function saveProjectFields(projectName, fields) {
       usedKeys.add(key);
 
       const colorHex = getFieldColor(idx);
+      const fieldType = VALID_FIELD_TYPES.has(field.fieldType) ? field.fieldType : 'text';
       const ocrLang = ['ara+eng', 'ara', 'eng'].includes(field.ocrLang)
         ? field.ocrLang
         : 'ara+eng';
@@ -135,16 +170,19 @@ function saveProjectFields(projectName, fields) {
         keptIds.add(fid);
         db.prepare(
           `UPDATE contract_fields
-           SET field_key = ?, label = ?, sort_order = ?, color_hex = ?, ocr_lang = ?, is_required = ?
+           SET field_key = ?, label = ?, sort_order = ?, color_hex = ?,
+               field_type = ?, ocr_lang = ?, is_required = ?
            WHERE id = ? AND project_id = ?`
-        ).run(key, label, idx, colorHex, ocrLang, isRequired, fid, project.id);
+        ).run(key, label, idx, colorHex, fieldType, ocrLang, isRequired, fid, project.id);
       } else {
         const res = db
           .prepare(
-            `INSERT INTO contract_fields (project_id, field_key, label, sort_order, color_hex, ocr_lang, is_required)
-             VALUES (?, ?, ?, ?, ?, ?, ?)`
+            `INSERT INTO contract_fields (
+               project_id, field_key, label, sort_order, color_hex, field_type, ocr_lang, is_required
+             )
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
           )
-          .run(project.id, key, label, idx, colorHex, ocrLang, isRequired);
+          .run(project.id, key, label, idx, colorHex, fieldType, ocrLang, isRequired);
         keptIds.add(Number(res.lastInsertRowid));
       }
     });
@@ -167,6 +205,8 @@ module.exports = {
   FIXED_FIELD_COLORS,
   getFieldColor,
   getDb,
+  getAppSetting,
+  setAppSetting,
   withTransaction,
   ensureProject,
   ensureFilm,

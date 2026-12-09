@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api/client';
 import { getFieldColorSpec } from '../constants/colors';
+import { FIELD_TYPE_OPTIONS } from '../utils/fieldValidator';
 
 export default function ContractFieldsPage() {
   const { projectName } = useParams();
@@ -20,6 +21,7 @@ export default function ContractFieldsPage() {
   const [otherProjects, setOtherProjects] = useState([]);
   const [copySource, setCopySource] = useState('');
   const [newLabel, setNewLabel] = useState('');
+  const [newType, setNewType] = useState('text');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState(null);
@@ -57,11 +59,13 @@ export default function ContractFieldsPage() {
       ...prev,
       {
         label,
-        ocrLang: 'ara+eng',
+        fieldType: newType,
+        ocrLang: newType === 'number' || newType === 'code' ? 'eng' : 'ara+eng',
         isRequired: false,
       },
     ]);
     setNewLabel('');
+    setNewType('text');
   };
 
   const handleMove = (idx, dir) => {
@@ -85,7 +89,7 @@ export default function ContractFieldsPage() {
     try {
       const data = await api.saveProjectFields(decodedProject, fields);
       setFields(data.fields || []);
-      setMessage({ type: 'success', text: 'تم حفظ حقول العقد بنجاح.' });
+      setMessage({ type: 'success', text: 'تم حفظ حقول العقد وأنواع التحقق بنجاح.' });
     } catch (err) {
       setMessage({ type: 'error', text: err.message });
     } finally {
@@ -109,7 +113,7 @@ export default function ContractFieldsPage() {
   };
 
   return (
-    <main className="page-container" style={{ maxWidth: 940 }}>
+    <main className="page-container" style={{ maxWidth: 1060 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <Link to="/" className="btn btn-sm">
@@ -163,9 +167,9 @@ export default function ContractFieldsPage() {
       <section className="card">
         <div className="card-header">
           <div>
-            <h2 className="card-title">مفاتيح العقد المرتبة والألوان الثابتة للتحديد</h2>
+            <h2 className="card-title">مفاتيح العقد المرتبة، أنواع البيانات، والألوان الثابتة</h2>
             <div style={{ fontSize: 12, color: 'var(--text-subtle)', marginTop: 2 }}>
-              ترتيب الألوان ثابت حسب موقع الحقل (الأول: أحمر، الثاني: أخضر، الثالث: بنفسجي، الرابع: أصفر...)
+              حدد نوع كل حقل (نص، رقم، تاريخ، كود) لاكتشاف أخطاء الإدخال تلقائياً أثناء الفهرسة، وتفعيل منتقي التاريخ لحقول التاريخ.
             </div>
           </div>
         </div>
@@ -185,7 +189,7 @@ export default function ContractFieldsPage() {
                   key={field.id || `new-${idx}`}
                   style={{
                     display: 'grid',
-                    gridTemplateColumns: '115px 1fr 190px 85px auto',
+                    gridTemplateColumns: '105px 1fr 165px 170px 75px auto',
                     gap: 10,
                     alignItems: 'center',
                     padding: 10,
@@ -217,6 +221,24 @@ export default function ContractFieldsPage() {
 
                   <select
                     className="input"
+                    value={field.fieldType || 'text'}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setFields((prev) =>
+                        prev.map((f, i) => (i === idx ? { ...f, fieldType: val } : f))
+                      );
+                    }}
+                    title="نوع الحقل للتحقق من صحة البيانات"
+                  >
+                    {FIELD_TYPE_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    className="input"
                     value={field.ocrLang || 'ara+eng'}
                     onChange={(e) => {
                       const val = e.target.value;
@@ -224,6 +246,7 @@ export default function ContractFieldsPage() {
                         prev.map((f, i) => (i === idx ? { ...f, ocrLang: val } : f))
                       );
                     }}
+                    title="لغة القراءة التلقائية OCR"
                   >
                     <option value="ara+eng">العربية + الإنجليزية</option>
                     <option value="ara">العربية فقط</option>
@@ -279,10 +302,22 @@ export default function ContractFieldsPage() {
               type="text"
               className="input"
               dir="auto"
-              placeholder="أضف اسم حقل جديد (مثل: رقم المشروع، اسم الشركة، اسم المهندس)..."
+              placeholder="أضف اسم حقل جديد (مثل: رقم المشروع، اسم الشركة، تاريخ الترخيص)..."
               value={newLabel}
               onChange={(e) => setNewLabel(e.target.value)}
             />
+            <select
+              className="input"
+              style={{ width: 200 }}
+              value={newType}
+              onChange={(e) => setNewType(e.target.value)}
+            >
+              {FIELD_TYPE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
             <button type="submit" className="btn btn-dark">
               <Plus size={15} /> إضافة حقل
             </button>

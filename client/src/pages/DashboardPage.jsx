@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
   FileSpreadsheet,
+  FolderCog,
   FolderOpen,
   Play,
   RefreshCw,
@@ -10,6 +11,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api/client';
 import ExportModal from '../components/ExportModal';
+import ArchiveRootModal from '../components/ArchiveRootModal';
 
 function renderFilmStatusBadge(status) {
   if (status === 'exported') return <span className="badge badge-green">تم التصدير</span>;
@@ -22,17 +24,23 @@ export default function DashboardPage({ onRefreshHealth }) {
   const [selectedProject, setSelectedProject] = useState('');
   const [films, setFilms] = useState([]);
   const [folderFilter, setFolderFilter] = useState('');
+  const [archiveRoot, setArchiveRoot] = useState('');
   const [loadingProjects, setLoadingProjects] = useState(true);
   const [loadingFilms, setLoadingFilms] = useState(false);
   const [error, setError] = useState('');
   const [exportModal, setExportModal] = useState({ open: false, filmNumber: null });
+  const [rootModalOpen, setRootModalOpen] = useState(false);
 
   const loadProjects = async (keepSelection = true) => {
     setLoadingProjects(true);
     setError('');
     try {
-      const data = await api.getProjects();
-      const list = data.projects || [];
+      const [projData, rootData] = await Promise.all([
+        api.getProjects(),
+        api.getArchiveRoot(),
+      ]);
+      const list = projData.projects || [];
+      setArchiveRoot(rootData.archiveRoot || '');
       setProjects(list);
       if (list.length > 0) {
         if (!keepSelection || !list.some((p) => p.name === selectedProject)) {
@@ -92,6 +100,40 @@ export default function DashboardPage({ onRefreshHealth }) {
         </div>
       )}
 
+      {/* Archive Root Bar */}
+      <div
+        className="card"
+        style={{
+          marginBottom: 16,
+          padding: '10px 16px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 12,
+          flexWrap: 'wrap',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+          <FolderOpen size={16} color="#2563eb" />
+          <span style={{ color: 'var(--text-subtle)' }}>المجلد الرئيسي للمشاريع:</span>
+          <code
+            dir="ltr"
+            style={{
+              background: 'var(--surface-muted)',
+              padding: '3px 8px',
+              borderRadius: 5,
+              border: '1px solid var(--border)',
+              fontWeight: 600,
+            }}
+          >
+            {archiveRoot || '...'}
+          </code>
+        </div>
+        <button className="btn btn-sm" onClick={() => setRootModalOpen(true)}>
+          <FolderCog size={14} /> تغيير مسار المشاريع
+        </button>
+      </div>
+
       <div className="dashboard-grid">
         {/* Project Selector */}
         <section className="card">
@@ -124,7 +166,7 @@ export default function DashboardPage({ onRefreshHealth }) {
               </div>
             ) : filteredProjects.length === 0 ? (
               <div style={{ padding: 16, fontSize: 13, color: 'var(--text-subtle)' }}>
-                لم يتم العثور على مجلدات مشاريع داخل مسار الأرشيف.
+                لم يتم العثور على مجلدات مشاريع داخل مسار الأرشيف الحالي.
               </div>
             ) : (
               filteredProjects.map((proj) => {
@@ -195,7 +237,7 @@ export default function DashboardPage({ onRefreshHealth }) {
                 <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: 1 }} />
                 <div>
                   لم يتم تعريف حقول ديناميكية لهذا العقد بعد. قم بإعداد المفاتيح المطلوبة بالترتيب
-                  (مثل: رقم المشروع، اسم المشروع، اسم المهندس) قبل بدء الفهرسة.{' '}
+                  (مثل: رقم المشروع، اسم المشروع، تاريخ العقد) قبل بدء الفهرسة.{' '}
                   <Link
                     to={`/projects/${encodeURIComponent(selectedProject)}/fields`}
                     style={{ fontWeight: 700, color: '#92400e' }}
@@ -284,6 +326,13 @@ export default function DashboardPage({ onRefreshHealth }) {
           loadFilms(selectedProject);
           loadProjects(true);
         }}
+      />
+
+      <ArchiveRootModal
+        isOpen={rootModalOpen}
+        onClose={() => setRootModalOpen(false)}
+        currentRoot={archiveRoot}
+        onUpdated={() => loadProjects(false)}
       />
     </main>
   );

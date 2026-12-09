@@ -1,6 +1,12 @@
 PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
 
+CREATE TABLE IF NOT EXISTS app_settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE TABLE IF NOT EXISTS projects (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL UNIQUE,
@@ -15,6 +21,7 @@ CREATE TABLE IF NOT EXISTS contract_fields (
   label TEXT NOT NULL,
   sort_order INTEGER NOT NULL,
   color_hex TEXT NOT NULL,
+  field_type TEXT NOT NULL DEFAULT 'text',
   ocr_lang TEXT NOT NULL DEFAULT 'ara+eng',
   is_required INTEGER NOT NULL DEFAULT 0
 );

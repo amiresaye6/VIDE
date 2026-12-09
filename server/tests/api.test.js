@@ -55,7 +55,7 @@ test('Express API end-to-end: projects, dynamic fields, chapters, save, and xlsx
     const projData = await projRes.json();
     assert.ok(projData.projects.some((p) => p.name === 'Contract_2026_Alpha'));
 
-    // 3. Configure dynamic fields
+    // 3. Configure dynamic fields with types
     const fieldsPut = await fetch(
       `${baseUrl}/api/projects/Contract_2026_Alpha/fields`,
       {
@@ -63,18 +63,21 @@ test('Express API end-to-end: projects, dynamic fields, chapters, save, and xlsx
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           fields: [
-            { label: 'Project ID', ocrLang: 'eng', isRequired: true },
-            { label: 'Project Name', ocrLang: 'ara+eng', isRequired: true },
-            { label: 'Engineer Name', ocrLang: 'ara+eng', isRequired: false },
+            { label: 'Project ID', fieldType: 'code', ocrLang: 'eng', isRequired: true },
+            { label: 'Project Name', fieldType: 'text', ocrLang: 'ara+eng', isRequired: true },
+            { label: 'Engineer Count', fieldType: 'number', ocrLang: 'eng', isRequired: false },
+            { label: 'Project Date', fieldType: 'date', ocrLang: 'eng', isRequired: false },
           ],
         }),
       }
     );
     const savedFields = await fieldsPut.json();
-    assert.equal(savedFields.fields.length, 3);
+    assert.equal(savedFields.fields.length, 4);
     assert.equal(savedFields.fields[0].colorHex, '#EF4444');
+    assert.equal(savedFields.fields[0].fieldType, 'code');
     assert.equal(savedFields.fields[1].colorHex, '#22C55E');
     assert.equal(savedFields.fields[2].colorHex, '#A855F7');
+    assert.equal(savedFields.fields[3].fieldType, 'date');
 
     // 4. Parse chapters for Film 1
     const chRes = await fetch(
@@ -91,10 +94,32 @@ test('Express API end-to-end: projects, dynamic fields, chapters, save, and xlsx
     assert.equal(imgRes.status, 200);
     assert.equal(imgRes.headers.get('content-type'), 'image/jpeg');
 
-    // 6. Save Chapter 1
+    // 6a. Reject invalid numeric/date data when confirming
     const f0 = savedFields.fields[0].id;
     const f1 = savedFields.fields[1].id;
     const f2 = savedFields.fields[2].id;
+    const f3 = savedFields.fields[3].id;
+    const badConfirm = await fetch(
+      `${baseUrl}/api/projects/Contract_2026_Alpha/films/1/chapters/1`,
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          status: 'confirmed',
+          referenceFilename: '0001.jpg',
+          values: {
+            [f0]: 'PRJ-2026-104',
+            [f1]: 'Cairo Metro Phase 4',
+            [f2]: 'not-a-number',
+            [f3]: '2026-02-30',
+          },
+          boxes: [],
+        }),
+      }
+    );
+    assert.equal(badConfirm.status, 400);
+
+    // 6b. Save Chapter 1 with valid typed data
     const saveRes = await fetch(
       `${baseUrl}/api/projects/Contract_2026_Alpha/films/1/chapters/1`,
       {
@@ -106,7 +131,8 @@ test('Express API end-to-end: projects, dynamic fields, chapters, save, and xlsx
           values: {
             [f0]: 'PRJ-2026-104',
             [f1]: 'Cairo Metro Phase 4 - المرحلة الرابعة',
-            [f2]: 'Eng. Ahmed Hassan',
+            [f2]: '12',
+            [f3]: '2026-03-15',
           },
           boxes: [
             { fieldId: f0, pageFilename: '0001.jpg', x: 0.1, y: 0.12, width: 0.4, height: 0.04 },
@@ -116,6 +142,13 @@ test('Express API end-to-end: projects, dynamic fields, chapters, save, and xlsx
     );
     const saveJson = await saveRes.json();
     assert.equal(saveJson.entryStatus, 'confirmed');
+
+    // 6c. Settings API: get & browse archive root
+    const rootRes = await fetch(`${baseUrl}/api/settings/archive-root`);
+    const rootJson = await rootRes.json();
+    assert.equal(rootJson.accessible, true);
+    const browseRes = await fetch(`${baseUrl}/api/settings/browse`);
+    assert.equal(browseRes.status, 200);
 
     // 7. Export Excel (.xlsx) and verify workbook content
     const expRes = await fetch(

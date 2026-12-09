@@ -8,14 +8,26 @@ function resolveFromRoot(targetPath, fallback) {
   return path.isAbsolute(raw) ? path.normalize(raw) : path.resolve(rootDir, raw);
 }
 
-module.exports = {
+let currentArchiveRoot = resolveFromRoot(process.env.ARCHIVE_ROOT, './sample_archive');
+
+const config = {
   rootDir,
   port: Number(process.env.PORT || 3000),
   host: process.env.HOST || '0.0.0.0',
-  archiveRoot: resolveFromRoot(process.env.ARCHIVE_ROOT, './sample_archive'),
+  get archiveRoot() {
+    return currentArchiveRoot;
+  },
+  setArchiveRoot(newPath) {
+    if (newPath && String(newPath).trim()) {
+      currentArchiveRoot = resolveFromRoot(String(newPath).trim(), './sample_archive');
+    }
+    return currentArchiveRoot;
+  },
   dbPath: resolveFromRoot(process.env.DB_PATH, './data/vide.db'),
   ocrEngine: process.env.OCR_ENGINE || 'paddle',
   ocrServiceUrl: process.env.OCR_SERVICE_URL || 'http://127.0.0.1:8001',
   ocrTimeoutMs: Number(process.env.OCR_TIMEOUT_MS || 20000),
   ocrModelsDir: resolveFromRoot(process.env.OCR_MODELS_DIR, './ocr-service/models'),
 };
+
+module.exports = config;

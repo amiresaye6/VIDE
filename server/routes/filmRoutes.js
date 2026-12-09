@@ -12,6 +12,7 @@ const {
   getSafeImagePath,
 } = require('../services/fsScanner');
 const { getNormalizedImageStream } = require('../services/imageCropper');
+const { validateChapterFields } = require('../services/fieldValidator');
 
 const router = express.Router();
 
@@ -125,6 +126,18 @@ router.put('/:project/films/:filmId/chapters/:chapterIndex', (req, res, next) =>
     const referenceFilename = req.body?.referenceFilename || targetChapter.startFilename;
     const values = req.body?.values || {};
     const boxes = Array.isArray(req.body?.boxes) ? req.body.boxes : [];
+
+    if (status === 'confirmed') {
+      const fields = getProjectFields(projectName);
+      const validationErrors = validateChapterFields(fields, values);
+      const errorMessages = Object.values(validationErrors);
+      if (errorMessages.length > 0) {
+        return res.status(400).json({
+          error: errorMessages[0],
+          validationErrors,
+        });
+      }
+    }
 
     const result = withTransaction((db) => {
       const project = ensureProject(projectName);
