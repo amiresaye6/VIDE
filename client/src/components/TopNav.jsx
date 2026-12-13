@@ -10,8 +10,6 @@ export default function TopNav({ health }) {
       <Link to="/" className="topnav-brand">
         <span className="topnav-brand-badge">VIDE v1</span>
         <Layers size={18} />
-        <span>الفهرسة البصرية واستخراج البيانات</span>
-        <span className="topnav-sub">تشغيل محلي بدون إنترنت</span>
       </Link>
 
       <div className="topnav-actions">

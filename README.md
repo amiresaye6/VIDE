@@ -113,4 +113,156 @@ Draw fixed-color rectangles (Red, Green, Purple, Yellow, etc.) on the image, cro
 
 
 5. **Implement Excel (.xlsx) export:**
-Export saved entries from SQLite into `.xlsx` spreadsheets formatted with the contract's dynamic keys and film/chapter/page identifiers for the existing data-entry workflow. please make me an implmentation plan to make this project.include in it the pages you will make , what it will contain of, the requests you will make. how the user should navigate the system. all the stuff neaded to make it work.
+Export saved entries from SQLite into `.xlsx` spreadsheets formatted with the contract's dynamic keys and film/chapter/page identifiers for the existing data-entry workflow.
+
+---
+
+## 7. Production LAN Deployment, Requirements & Operations Guide
+
+VIDE v1 is designed to run on one **central Windows host machine** on your company LAN. Once prepared, it runs **100% offline** with zero internet access or external CDNs, and operator workstations connect using a standard web browser.
+
+### 7.1 Supported Server Operating Systems
+| Component | Supported Versions | Notes |
+| :--- | :--- | :--- |
+| **Server OS** | **Windows 10 (64-bit, 19041+)**<br>**Windows 11 (64-bit)**<br>**Windows Server 2019 (64-bit)**<br>**Windows Server 2022 (64-bit)** | **64-bit (x64) Windows is required** for `paddlepaddle` and `sharp` native binaries, Windows NTFS/`UNC` archive access, and the provided `.bat`/PowerShell scripts. |
+| **Operator PCs** | Any OS on the LAN (Windows 10/11, macOS, Linux) | Operators only need a supported modern browser on the same local network. |
+
+### 7.2 Supported Browsers & Minimum Versions (Operator PCs)
+The frontend uses ES2020+, CSS logical RTL properties (`border-inline-*`, `inset-inline-end`), HTML5 `<input type="date">`, Pointer Events, and `dir="auto"`.
+
+| Browser | Minimum Version | Recommended |
+| :--- | :--- | :--- |
+| **Google Chrome** | `90+` | Latest stable (Recommended) |
+| **Microsoft Edge (Chromium)** | `90+` | Built-in on Windows 10/11 |
+| **Mozilla Firefox** | `90+` | Latest ESR / stable |
+
+> [!NOTE]
+> Internet Explorer 11 and legacy Edge (< 79) are **not supported**.
+
+### 7.3 Runtime & Dependency Versions
+Verified production dependency baseline:
+
+| Runtime / Package | Minimum / Required Version | Verified Version | Purpose |
+| :--- | :--- | :--- | :--- |
+| **Node.js (x64)** | `>= 22.5.0` (`v24 LTS` recommended) | `v24.14.0` | Express server & built-in `node:sqlite` (`DatabaseSync`) |
+| **npm** | `>= 10.0.0` | `11.9.0` | Server & client package management / Vite build |
+| **Python (x64)** | `3.10` – `3.12` (`3.12` recommended) | `3.12.1` | Isolated `ocr-service/.venv` for PaddleOCR |
+| **express** | `^4.21.2` | `4.22.3` | HTTP server, REST APIs, and static SPA hosting |
+| **sharp** | `^0.33.5` | `0.33.5` | EXIF-safe image streaming and region cropping |
+| **exceljs** | `^4.4.0` | `4.4.0` | RTL `.xlsx` spreadsheet generation |
+| **dotenv / cors** | `^16.4.7` / `^2.8.5` | `16.6.1` / `2.8.6` | Environment configuration & dev CORS |
+| **react / react-dom** | `^18.3.1` | `18.3.1` | Offline SPA UI |
+| **react-router-dom** | `^6.28.0` | `6.30.6` | Client routing (`/`, `/fields`, `/films/:id`, `/system`) |
+| **lucide-react** | `^0.468.0` | `0.468.0` | Bundled offline SVG icons |
+| **@fontsource/cairo & inter** | `^5.1.0` | `5.3.1` | Locally bundled Arabic & Latin fonts (zero CDN) |
+| **vite / @vitejs/plugin-react** | `^5.4.11` / `^4.3.4` | `5.4.21` / `4.7.0` | Offline static bundle builder (`client/dist`) |
+| **paddlepaddle** | `>= 3.0.0` | `3.3.1` | Local deep-learning inference runtime |
+| **paddleocr** | `>= 2.9.1` | `3.8.0` | Local bilingual Arabic (`ar`) & English (`en`) OCR |
+| **fastapi / uvicorn** | `>= 0.111.0` / `>= 0.30.0` | `0.165.2` / `0.56.0` | Local OCR HTTP worker on `127.0.0.1:8001` |
+| **pillow / python-multipart** | `>= 10.4.0` / `>= 0.0.9` | `13.0.0` / `0.0.34` | Image decoding & multipart uploads in Python |
+
+---
+
+### 7.4 Automated Prerequisite Checker & Installer Script
+
+Use [scripts/check-and-setup.ps1](scripts/check-and-setup.ps1) (or double-click [setup-vide.bat](setup-vide.bat)) to inspect what is already installed vs. missing and automatically install missing items.
+
+**Check only (read-only audit, changes nothing):**
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check-and-setup.ps1 -CheckOnly
+```
+
+**Full automated check, install missing dependencies, build frontend, cache OCR models, and open Firewall (run PowerShell as Administrator):**
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check-and-setup.ps1 -ConfigureFirewall
+```
+
+What the script checks and handles:
+1. Confirms 64-bit Windows OS.
+2. Checks `node -v` (`>= 22.5.0` required for `node:sqlite`) — installs Node.js LTS via `winget` if missing.
+3. Checks `node_modules/`, `client/node_modules/`, and `client/dist/index.html` — runs `npm install`, `npm --prefix client install`, and `npm run build` if missing.
+4. Checks Python `3.10–3.12` — installs Python 3.12 via `winget` if missing.
+5. Checks `ocr-service/.venv` and imports (`fastapi`, `uvicorn`, `PIL`, `paddle`, `paddleocr`) — creates `.venv` and installs `ocr-service/requirements.txt` if missing.
+6. Checks pre-cached Arabic (`arabic_PP-OCRv5_mobile_rec`) and English (`PP-OCRv6_medium_rec`) models under `ocr-service/models/official_models/` — downloads & caches them locally once if missing.
+7. Checks `.env` and `ARCHIVE_ROOT` directory accessibility.
+8. Checks/creates Windows Defender Firewall inbound rule for TCP port `3000` (`Private` and `Domain` profiles) and prints the server's LAN URLs.
+
+---
+
+### 7.5 Manual Step-by-Step Production Deployment (LAN)
+
+If you prefer setting up the central server manually:
+
+1. **Install Prerequisites (while connected to the internet for initial setup):**
+   - Install **Node.js v24 LTS (x64)** (`>= 22.5.0` required).
+   - Install **Python 3.12 (x64)** (check *"Add Python to PATH"* during installation).
+2. **Install Node Dependencies & Build the Offline Frontend:**
+   ```powershell
+   npm install
+   npm --prefix client install
+   npm run build
+   ```
+   Verify `client/dist/index.html` exists and contains zero external CDN URLs.
+3. **Create the Isolated Python OCR Environment:**
+   ```powershell
+   python -m venv ocr-service\.venv
+   .\ocr-service\.venv\Scripts\python.exe -m pip install --upgrade pip
+   .\ocr-service\.venv\Scripts\pip.exe install -r ocr-service\requirements.txt
+   ```
+4. **Pre-Cache Arabic & English PaddleOCR Models (Critical for 100% Offline Use):**
+   Run once while online so models download into `ocr-service/models/`:
+   ```powershell
+   .\ocr-service\.venv\Scripts\python.exe -c "import sys; sys.path.insert(0, 'ocr-service'); import main as m; m.get_engine('ar'); m.get_engine('en')"
+   ```
+5. **Configure `.env`:**
+   Copy `.env.example` to `.env` and set your Windows scan root path:
+   ```env
+   PORT=3000
+   HOST=0.0.0.0
+   ARCHIVE_ROOT=D:\ARCHIVE_ROOT
+   DB_PATH=./data/vide.db
+   OCR_ENGINE=paddle
+   OCR_SERVICE_URL=http://127.0.0.1:8001
+   OCR_TIMEOUT_MS=20000
+   OCR_MODELS_DIR=./ocr-service/models
+   ```
+   - `ARCHIVE_ROOT` accepts both local drives (`D:\ARCHIVE_ROOT`) and network UNC shares (`\\ScannerServer\ArchiveRoot`).
+   - You can also change `ARCHIVE_ROOT` anytime directly from the web UI (**تغيير مسار المشاريع** on the main page or `/system`).
+6. **Allow LAN Traffic Through Windows Firewall (Administrator PowerShell):**
+   ```powershell
+   New-NetFirewallRule -DisplayName "VIDE LAN Web App (TCP 3000)" -Direction Inbound -Protocol TCP -LocalPort 3000 -Action Allow -Profile Private,Domain
+   ```
+
+#### Deploying to an Air-Gapped (Completely Offline) Server
+If the target production server never touches the internet:
+1. Perform Steps 1–4 on an online Windows x64 staging machine with the **exact same Node.js v24 x64 and Python 3.12 x64 versions**.
+2. Copy the entire `VIDE/` folder (including `node_modules/`, `client/dist/`, `ocr-service/.venv/`, and `ocr-service/models/`) to the offline server.
+3. Adjust `.env` (`ARCHIVE_ROOT`) and add the Firewall rule on the offline server.
+
+---
+
+### 7.6 Starting the Application & Opening It on the LAN
+
+1. **Start the Server:**
+   Double-click **`start-vide.bat`** (or run `.\start-vide.bat` from PowerShell):
+   - Starts the local **PaddleOCR** FastAPI worker on `http://127.0.0.1:8001`
+   - Starts the **Express** server & offline React SPA on `http://0.0.0.0:3000`
+   - *(Optional)* To run automatically on Windows boot, schedule `start-vide.bat` via **Windows Task Scheduler** (*Run whether user is logged on or not*) or register both processes with **NSSM**.
+2. **Verify Local Diagnostics:**
+   On the host machine, open `http://localhost:3000/system` and confirm:
+   - **مجلد الأرشيف**: `متاح للقراءة`
+   - **محرك PaddleOCR المحلي**: `متصل` (click **تهيئة نماذج العربية والإنجليزية مسبقاً** if you want models pre-loaded in RAM immediately)
+   - **قاعدة بيانات SQLite**: `وضع WAL`
+   - Copy one of the displayed **LAN URLs** (e.g., `http://192.168.1.50:3000`).
+3. **Open from Operator Workstations:**
+   On any operator PC connected to the same local network, open Chrome, Edge, or Firefox (`90+`) and navigate to:
+   ```text
+   http://<server-lan-ip>:3000
+   ```
+   - Supported image & divider extensions in film folders: `.jpg`/`.jpgx`, `.jpeg`/`.jpegx`, and `.png`/`.pngx`.
+   - Select a project -> **إعداد حقول العقد** (choose field names, types such as `نص` / `رقم` / `تاريخ` / `كود`, and OCR language) -> open a film -> draw color-coded boxes or type manually -> press `Enter` to advance fields -> click **تصدير (.xlsx)**.
+
+### 7.7 Running Automated Tests
+```powershell
+node --test server/tests/chapterParser.test.js server/tests/fieldValidator.test.js server/tests/api.test.js
+```
