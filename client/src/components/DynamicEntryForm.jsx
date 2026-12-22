@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertCircle, Calendar, Check, Copy, Loader2, RotateCcw, Save, Settings } from 'lucide-react';
 import {
@@ -40,6 +40,14 @@ export default function DynamicEntryForm({
       el.focus();
     }
   }, [activeFieldIndex, chapter?.chapterIndex, focusTick]);
+
+  useLayoutEffect(() => {
+    for (const el of inputRefs.current) {
+      if (!el) continue;
+      el.style.height = 'auto';
+      el.style.height = `${Math.max(38, el.scrollHeight)}px`;
+    }
+  }, [values, fields, chapter?.chapterIndex]);
 
   useEffect(() => {
     setCopiedFieldId(null);
@@ -238,71 +246,46 @@ export default function DynamicEntryForm({
                 </div>
               </div>
 
-              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+              <div style={{ display: 'flex', gap: 6, alignItems: 'flex-start' }}>
                 <div style={{ position: 'relative', flex: 1 }}>
-                  {fType === 'textarea' ? (
-                    <textarea
-                      ref={(el) => {
-                        inputRefs.current[idx] = el;
-                      }}
-                      rows={2}
-                      dir="auto"
-                      className="input"
-                      value={rawVal}
-                      placeholder={
-                        isOcrBusy
-                          ? 'جاري استخراج النص...'
-                          : `اكتب القيمة أو حدد مربعاً لـ ${field.label}...`
+                  <textarea
+                    ref={(el) => {
+                      inputRefs.current[idx] = el;
+                    }}
+                    rows={1}
+                    inputMode={fType === 'number' ? 'decimal' : 'text'}
+                    dir={fType === 'number' || fType === 'date' || fType === 'code' ? 'ltr' : 'auto'}
+                    className="input"
+                    value={rawVal}
+                    placeholder={
+                      isOcrBusy
+                        ? 'جاري استخراج النص...'
+                        : fType === 'date'
+                        ? 'YYYY-MM-DD أو DD/MM/YYYY...'
+                        : fType === 'number'
+                        ? 'أدخل أرقاماً فقط...'
+                        : `اكتب القيمة أو حدد مربعاً لـ ${field.label}...`
+                    }
+                    onFocus={() => onSelectFieldIndex(idx)}
+                    onChange={(e) => onChangeValue(field.id, e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        onConfirmFieldAndAdvance(idx);
                       }
-                      onFocus={() => onSelectFieldIndex(idx)}
-                      onChange={(e) => onChangeValue(field.id, e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' && !e.shiftKey) {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          onConfirmFieldAndAdvance(idx);
-                        }
-                      }}
-                      style={{
-                        resize: 'vertical',
-                        paddingInlineEnd: isOcrBusy ? 32 : 10,
-                        borderColor: fieldError ? 'var(--danger)' : undefined,
-                      }}
-                    />
-                  ) : (
-                    <input
-                      ref={(el) => {
-                        inputRefs.current[idx] = el;
-                      }}
-                      type="text"
-                      inputMode={fType === 'number' ? 'decimal' : 'text'}
-                      dir={fType === 'number' || fType === 'date' || fType === 'code' ? 'ltr' : 'auto'}
-                      className="input"
-                      value={rawVal}
-                      placeholder={
-                        isOcrBusy
-                          ? 'جاري استخراج النص...'
-                          : fType === 'date'
-                          ? 'YYYY-MM-DD أو DD/MM/YYYY...'
-                          : fType === 'number'
-                          ? 'أدخل أرقاماً فقط...'
-                          : `اكتب القيمة أو حدد مربعاً لـ ${field.label}...`
-                      }
-                      onFocus={() => onSelectFieldIndex(idx)}
-                      onChange={(e) => onChangeValue(field.id, e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' && !e.shiftKey) {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          onConfirmFieldAndAdvance(idx);
-                        }
-                      }}
-                      style={{
-                        paddingInlineEnd: isOcrBusy ? 32 : 10,
-                        borderColor: fieldError ? 'var(--danger)' : undefined,
-                      }}
-                    />
-                  )}
+                    }}
+                    style={{
+                      display: 'block',
+                      minHeight: 38,
+                      lineHeight: 1.45,
+                      resize: 'vertical',
+                      overflow: 'hidden',
+                      overflowWrap: 'anywhere',
+                      paddingInlineEnd: isOcrBusy ? 32 : 10,
+                      borderColor: fieldError ? 'var(--danger)' : undefined,
+                    }}
+                  />
 
                   {isOcrBusy && (
                     <Loader2
@@ -311,8 +294,7 @@ export default function DynamicEntryForm({
                       style={{
                         position: 'absolute',
                         insetInlineEnd: 9,
-                        top: '50%',
-                        marginTop: -7,
+                        top: 11,
                         color: field.colorHex,
                       }}
                     />
