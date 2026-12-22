@@ -166,12 +166,13 @@ export default function WorkspacePage() {
     const field = fields.find((f) => f.id === box.fieldId);
     if (!field) return;
 
+    const { rotation = 0, ...canonicalBox } = box;
     const currentBoxes = formBoxesRef.current;
-    const existingForField = currentBoxes.filter((b) => b.fieldId === box.fieldId);
+    const existingForField = currentBoxes.filter((b) => b.fieldId === canonicalBox.fieldId);
     const selectionOrder =
       existingForField.reduce((max, b) => Math.max(max, b.selectionOrder || 0), 0) + 1;
 
-    const newBox = { ...box, selectionOrder };
+    const newBox = { ...canonicalBox, selectionOrder };
     const nextBoxes = [...currentBoxes, newBox];
     formBoxesRef.current = nextBoxes;
     setFormBoxes(nextBoxes);
@@ -185,11 +186,12 @@ export default function WorkspacePage() {
         filename: currentPage.filename,
         fieldId: field.id,
         ocrLang: field.ocrLang || 'ara+eng',
+        rotation,
         box: {
-          x: box.x,
-          y: box.y,
-          width: box.width,
-          height: box.height,
+          x: canonicalBox.x,
+          y: canonicalBox.y,
+          width: canonicalBox.width,
+          height: canonicalBox.height,
         },
       });
 
@@ -474,6 +476,7 @@ export default function WorkspacePage() {
         />
 
         <ImageCanvasViewer
+          filmNumber={filmNumber}
           imageUrl={currentPage?.imageUrl}
           filename={currentPage?.filename || ''}
           chapterIndex={activeChapter?.chapterIndex || 1}

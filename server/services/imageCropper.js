@@ -26,7 +26,7 @@ async function getImageDimensions(imagePath) {
  * Crops a normalized [0..1] bounding box from the EXIF-rotated scan image
  * and returns a clean PNG buffer ready for local OCR.
  */
-async function cropRegionToPng(imagePath, box) {
+async function cropRegionToPng(imagePath, box, rotation = 0) {
   const base = sharp(imagePath).rotate();
   const meta = await base.metadata();
 
@@ -53,6 +53,12 @@ async function cropRegionToPng(imagePath, box) {
   const padWidth = Math.min(imgW - padLeft, width + (left - padLeft) + pad);
   const padHeight = Math.min(imgH - padTop, height + (top - padTop) + pad);
 
+  const normalizedRot = ((Number(rotation) || 0) % 360 + 360) % 360;
+  const validRot =
+    normalizedRot === 90 || normalizedRot === 180 || normalizedRot === 270
+      ? normalizedRot
+      : 0;
+
   let cropPipeline = sharp(imagePath)
     .rotate()
     .extract({
@@ -62,10 +68,17 @@ async function cropRegionToPng(imagePath, box) {
       height: padHeight,
     });
 
+  let uprightHeight = padHeight;
+  if (validRot !== 0) {
+    const croppedBuf = await cropPipeline.png().toBuffer();
+    cropPipeline = sharp(croppedBuf).rotate(validRot);
+    uprightHeight = validRot === 90 || validRot === 270 ? padWidth : padHeight;
+  }
+
   // Upscale small text regions so OCR detection/recognition stays accurate
-  if (padHeight < 64) {
+  if (uprightHeight < 64) {
     cropPipeline = cropPipeline.resize({
-      height: Math.min(256, padHeight * 2),
+      height: Math.min(256, uprightHeight * 2),
       kernel: sharp.kernel.lanczos3,
     });
   }

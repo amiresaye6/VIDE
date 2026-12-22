@@ -9,6 +9,8 @@ import {
   Loader2,
   Maximize2,
   RotateCcw,
+  RotateCw,
+  Scan,
   Trash2,
   ZoomIn,
   ZoomOut,
@@ -18,7 +20,66 @@ function clamp(val, min, max) {
   return Math.max(min, Math.min(max, val));
 }
 
+function getRotatedDimensions(w, h, rotation) {
+  if (!w || !h) return { w: 0, h: 0 };
+  return rotation === 90 || rotation === 270 ? { w: h, h: w } : { w, h };
+}
+
+function boxToRotated(box, rotation) {
+  const { x, y, width, height } = box;
+  switch (rotation) {
+    case 90:
+      return { x: 1 - y - height, y: x, width: height, height: width };
+    case 180:
+      return { x: 1 - x - width, y: 1 - y - height, width, height };
+    case 270:
+      return { x: y, y: 1 - x - width, width: height, height: width };
+    default:
+      return { x, y, width, height };
+  }
+}
+
+function boxFromRotated(rotBox, rotation) {
+  const { x, y, width, height } = rotBox;
+  switch (rotation) {
+    case 90:
+      return { x: y, y: 1 - x - width, width: height, height: width };
+    case 180:
+      return { x: 1 - x - width, y: 1 - y - height, width, height };
+    case 270:
+      return { x: 1 - y - height, y: x, width: height, height: width };
+    default:
+      return { x, y, width, height };
+  }
+}
+
+function getImageRotationStyle(w, h, rotation) {
+  switch (rotation) {
+    case 90:
+      return {
+        transformOrigin: '0 0',
+        transform: `translate(${h}px, 0px) rotate(90deg)`,
+      };
+    case 180:
+      return {
+        transformOrigin: '0 0',
+        transform: `translate(${w}px, ${h}px) rotate(180deg)`,
+      };
+    case 270:
+      return {
+        transformOrigin: '0 0',
+        transform: `translate(0px, ${w}px) rotate(270deg)`,
+      };
+    default:
+      return {
+        transformOrigin: '0 0',
+        transform: 'none',
+      };
+  }
+}
+
 export default function ImageCanvasViewer({
+  filmNumber,
   imageUrl,
   filename,
   chapterIndex,
@@ -41,6 +102,7 @@ export default function ImageCanvasViewer({
 }) {
   const stageRef = useRef(null);
   const [imgSize, setImgSize] = useState({ w: 0, h: 0 });
+  const [rotationsByPage, setRotationsByPage] = useState({});
   const [transform, setTransform] = useState({ tx: 0, ty: 0, scale: 1 });
   const [toolMode, setToolMode] = useState('ocr'); // 'ocr' | 'pan'
   const [spacePressed, setSpacePressed] = useState(false);
@@ -48,6 +110,10 @@ export default function ImageCanvasViewer({
   const [dragPan, setDragPan] = useState(null);
   const [drawStart, setDrawStart] = useState(null);
   const [drawCurrent, setDrawCurrent] = useState(null);
+
+  const pageKey = `${filmNumber ?? ''}:${chapterIndex}:${filename}`;
+  const rotation = rotationsByPage[pageKey] || 0;
+  const rotSize = getRotatedDimensions(imgSize.w, imgSize.h, rotation);
 
   const activeField = fields[activeFieldIndex] || null;
   const activeColor = activeField?.colorHex || '#EF4444';
@@ -70,14 +136,31 @@ export default function ImageCanvasViewer({
 
   const reset100 = useCallback(() => {
     const stage = stageRef.current;
-    if (!stage || !imgSize.w || !imgSize.h) return;
+    if (!stage || !rotSize.w || !rotSize.h) return;
     const rect = stage.getBoundingClientRect();
     setTransform({
-      tx: (rect.width - imgSize.w) / 2,
-      ty: (rect.height - imgSize.h) / 2,
+      tx: (rect.width - rotSize.w) / 2,
+      ty: (rect.height - rotSize.h) / 2,
       scale: 1,
     });
-  }, [imgSize]);
+  }, [rotSize.w, rotSize.h]);
+
+  const rotateBy = useCallback(
+    (delta) => {
+      const nextRot = (rotation + delta + 360) % 360;
+      setRotationsByPage((prev) => ({ ...prev, [pageKey]: nextRot }));
+      if (imgSize.w && imgSize.h) {
+        const nextSize = getRotatedDimensions(imgSize.w, imgSize.h, nextRot);
+        fitToScreen(nextSize.w, nextSize.h);
+      }
+    },
+    [rotation, pageKey, imgSize.w, imgSize.h, fitToScreen]
+  );
+
+  useEffect(() => {
+    setDrawStart(null);
+    setDrawCurrent(null);
+  }, [pageKey]);
 
   useEffect(() => {
     const onKeyDown = (e) => {
@@ -103,7 +186,8 @@ export default function ImageCanvasViewer({
     const w = e.currentTarget.naturalWidth;
     const h = e.currentTarget.naturalHeight;
     setImgSize({ w, h });
-    fitToScreen(w, h);
+    const nextSize = getRotatedDimensions(w, h, rotation);
+    fitToScreen(nextSize.w, nextSize.h);
   };
 
   const zoomAtPoint = useCallback((factor, clientX = null, clientY = null) => {
@@ -132,18 +216,18 @@ export default function ImageCanvasViewer({
 
   const clientToNormalized = (clientX, clientY) => {
     const stage = stageRef.current;
-    if (!stage || !imgSize.w || !imgSize.h) return null;
+    if (!stage || !rotSize.w || !rotSize.h) return null;
     const rect = stage.getBoundingClientRect();
     const localX = (clientX - rect.left - transform.tx) / transform.scale;
     const localY = (clientY - rect.top - transform.ty) / transform.scale;
     return {
-      x: clamp(localX / imgSize.w, 0, 1),
-      y: clamp(localY / imgSize.h, 0, 1),
+      x: clamp(localX / rotSize.w, 0, 1),
+      y: clamp(localY / rotSize.h, 0, 1),
     };
   };
 
   const handlePointerDown = (e) => {
-    if (!imgSize.w) return;
+    if (!rotSize.w) return;
     if (e.button === 1 || e.button === 2 || effectivePan) {
       e.preventDefault();
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -186,22 +270,27 @@ export default function ImageCanvasViewer({
       return;
     }
     if (drawStart && drawCurrent && activeField) {
-      const x = Math.min(drawStart.x, drawCurrent.x);
-      const y = Math.min(drawStart.y, drawCurrent.y);
-      const width = Math.abs(drawCurrent.x - drawStart.x);
-      const height = Math.abs(drawCurrent.y - drawStart.y);
+      const rx = Math.min(drawStart.x, drawCurrent.x);
+      const ry = Math.min(drawStart.y, drawCurrent.y);
+      const rWidth = Math.abs(drawCurrent.x - drawStart.x);
+      const rHeight = Math.abs(drawCurrent.y - drawStart.y);
 
       setDrawStart(null);
       setDrawCurrent(null);
 
-      if (width * imgSize.w >= 8 && height * imgSize.h >= 8) {
+      if (rWidth * rotSize.w >= 8 && rHeight * rotSize.h >= 8) {
+        const canonical = boxFromRotated(
+          { x: rx, y: ry, width: rWidth, height: rHeight },
+          rotation
+        );
         onBoxDrawn({
           fieldId: activeField.id,
           pageFilename: filename,
-          x,
-          y,
-          width,
-          height,
+          rotation,
+          x: clamp(canonical.x, 0, 1),
+          y: clamp(canonical.y, 0, 1),
+          width: clamp(canonical.width, 0, 1),
+          height: clamp(canonical.height, 0, 1),
         });
       }
     }
@@ -210,11 +299,11 @@ export default function ImageCanvasViewer({
   const draftRect =
     drawStart && drawCurrent
       ? {
-          x: Math.min(drawStart.x, drawCurrent.x),
-          y: Math.min(drawStart.y, drawCurrent.y),
-          width: Math.abs(drawCurrent.x - drawStart.x),
-          height: Math.abs(drawCurrent.y - drawStart.y),
-        }
+        x: Math.min(drawStart.x, drawCurrent.x),
+        y: Math.min(drawStart.y, drawCurrent.y),
+        width: Math.abs(drawCurrent.x - drawStart.x),
+        height: Math.abs(drawCurrent.y - drawStart.y),
+      }
       : null;
 
   const hasActiveBox = Boolean(
@@ -223,69 +312,8 @@ export default function ImageCanvasViewer({
 
   return (
     <div className="viewer-pane">
-      {/* Toolbar */}
+      {/* Top Canvas Tools Toolbar */}
       <div className="viewer-toolbar">
-        {/* Chapter & Page Nav */}
-        <div className="viewer-toolbar-group">
-          <button
-            className="viewer-btn"
-            onClick={onPrevChapter}
-            disabled={chapterIndex <= 1}
-            title="الفصل السابق (PageUp)"
-          >
-            <ChevronsRight size={14} /> الفصل
-          </button>
-          <button
-            className="viewer-btn"
-            onClick={onFirstPage}
-            disabled={chapterPageIndex <= 0}
-            title="أول صفحة في الفصل (Home)"
-          >
-            <ChevronsRight size={14} />
-          </button>
-          <button
-            className="viewer-btn"
-            onClick={onPrevPage}
-            disabled={chapterPageIndex <= 0}
-            title="الصفحة السابقة"
-          >
-            <ChevronRight size={14} />
-          </button>
-
-          <span style={{ fontSize: 12, padding: '0 6px', color: '#cbd5e1', whiteSpace: 'nowrap' }}>
-            صفحة <strong>{chapterPageIndex + 1}</strong> / {chapterTotalPages}{' '}
-            <span style={{ color: '#94a3b8' }} dir="ltr">
-              ({filename})
-            </span>
-          </span>
-
-          <button
-            className="viewer-btn"
-            onClick={onNextPage}
-            disabled={chapterPageIndex >= chapterTotalPages - 1}
-            title="الصفحة التالية"
-          >
-            <ChevronLeft size={14} />
-          </button>
-          <button
-            className="viewer-btn"
-            onClick={onLastPage}
-            disabled={chapterPageIndex >= chapterTotalPages - 1}
-            title="آخر صفحة في الفصل (End)"
-          >
-            <ChevronsLeft size={14} />
-          </button>
-          <button
-            className="viewer-btn"
-            onClick={onNextChapter}
-            disabled={chapterIndex >= totalChapters}
-            title="الفصل التالي (PageDown)"
-          >
-            الفصل <ChevronsLeft size={14} />
-          </button>
-        </div>
-
-        {/* Zoom & Tool Mode */}
         <div className="viewer-toolbar-group">
           <button
             className={`viewer-btn ${!effectivePan ? 'active' : ''}`}
@@ -313,7 +341,9 @@ export default function ImageCanvasViewer({
           >
             <Hand size={13} /> تحريك
           </button>
+        </div>
 
+        <div className="viewer-toolbar-group">
           <button className="viewer-btn" onClick={() => zoomAtPoint(1 / 1.2)} title="تصغير">
             <ZoomOut size={14} />
           </button>
@@ -328,14 +358,47 @@ export default function ImageCanvasViewer({
           </button>
           <button
             className="viewer-btn"
-            onClick={() => fitToScreen(imgSize.w, imgSize.h)}
+            onClick={() => fitToScreen(rotSize.w, rotSize.h)}
             title="ملاءمة للشاشة"
           >
             <Maximize2 size={13} /> ملاءمة
           </button>
           <button className="viewer-btn" onClick={reset100} title="الحجم الأصلي 100%">
-            <RotateCcw size={13} /> 100%
+            <Scan size={13} /> 100%
           </button>
+
+          <button
+            className="viewer-btn"
+            onClick={() => rotateBy(-90)}
+            disabled={!imgSize.w}
+            title="تدوير لليسار 90°"
+          >
+            <RotateCcw size={13} /> تدوير يسار
+          </button>
+          <button
+            className="viewer-btn"
+            onClick={() => rotateBy(90)}
+            disabled={!imgSize.w}
+            title="تدوير لليمين 90°"
+          >
+            <RotateCw size={13} /> تدوير يمين
+          </button>
+          {rotation !== 0 && (
+            <span
+              style={{
+                fontSize: 11,
+                padding: '2px 6px',
+                borderRadius: 4,
+                background: '#0f172a',
+                color: '#93c5fd',
+                border: '1px solid #334155',
+              }}
+              dir="ltr"
+            >
+              {rotation}°
+            </span>
+          )}
+
           {hasActiveBox && (
             <button
               className="viewer-btn"
@@ -361,10 +424,10 @@ export default function ImageCanvasViewer({
           cursor: dragPan
             ? 'grabbing'
             : effectivePan
-            ? 'grab'
-            : activeField
-            ? 'crosshair'
-            : 'default',
+              ? 'grab'
+              : activeField
+                ? 'crosshair'
+                : 'default',
         }}
       >
         {/* Prominent Model Working Overlay */}
@@ -386,8 +449,8 @@ export default function ImageCanvasViewer({
               top: 0,
               transform: `translate(${transform.tx}px, ${transform.ty}px) scale(${transform.scale})`,
               transformOrigin: '0 0',
-              width: imgSize.w || 'auto',
-              height: imgSize.h || 'auto',
+              width: rotSize.w || 'auto',
+              height: rotSize.h || 'auto',
             }}
           >
             <img
@@ -399,18 +462,19 @@ export default function ImageCanvasViewer({
                 display: 'block',
                 maxWidth: 'none',
                 boxShadow: '0 10px 35px rgba(0,0,0,0.45)',
+                ...getImageRotationStyle(imgSize.w, imgSize.h, rotation),
               }}
             />
 
             {/* Color-coded OCR boxes */}
-            {imgSize.w > 0 && (
+            {rotSize.w > 0 && (
               <svg
-                viewBox={`0 0 ${imgSize.w} ${imgSize.h}`}
+                viewBox={`0 0 ${rotSize.w} ${rotSize.h}`}
                 style={{
                   position: 'absolute',
                   inset: 0,
-                  width: imgSize.w,
-                  height: imgSize.h,
+                  width: rotSize.w,
+                  height: rotSize.h,
                   pointerEvents: 'none',
                 }}
               >
@@ -419,10 +483,11 @@ export default function ImageCanvasViewer({
                   if (fIdx === -1) return null;
                   const f = fields[fIdx];
                   const isActive = fIdx === activeFieldIndex;
-                  const bx = box.x * imgSize.w;
-                  const by = box.y * imgSize.h;
-                  const bw = box.width * imgSize.w;
-                  const bh = box.height * imgSize.h;
+                  const rotBox = boxToRotated(box, rotation);
+                  const bx = rotBox.x * rotSize.w;
+                  const by = rotBox.y * rotSize.h;
+                  const bw = rotBox.width * rotSize.w;
+                  const bh = rotBox.height * rotSize.h;
                   const strokeW = Math.max(2, 2.5 / transform.scale);
                   const fontSize = Math.max(12, 13 / transform.scale);
                   const orderIndex = box.selectionOrder || 1;
@@ -484,10 +549,10 @@ export default function ImageCanvasViewer({
 
                 {draftRect && activeField && (
                   <rect
-                    x={draftRect.x * imgSize.w}
-                    y={draftRect.y * imgSize.h}
-                    width={draftRect.width * imgSize.w}
-                    height={draftRect.height * imgSize.h}
+                    x={draftRect.x * rotSize.w}
+                    y={draftRect.y * rotSize.h}
+                    width={draftRect.width * rotSize.w}
+                    height={draftRect.height * rotSize.h}
                     fill={activeColor}
                     fillOpacity={0.18}
                     stroke={activeColor}
@@ -517,9 +582,69 @@ export default function ImageCanvasViewer({
           {ocrBusy
             ? 'جاري تحليل المنطقة المحددة...'
             : activeField
-            ? `ارسم مربعاً لحقل «${activeField.label}» (#${activeFieldIndex + 1}) · عجلة الفأرة: تكبير/تصغير · Space أو الزر الأيمن: تحريك`
-            : 'قم بإعداد حقول العقد أولاً لتفعيل التحديد'}
+              ? `ارسم مربعاً لحقل «${activeField.label}» (#${activeFieldIndex + 1})`
+              : 'قم بإعداد حقول العقد أولاً لتفعيل التحديد'}
         </div>
+      </div>
+
+      {/* Bottom Fasel & Page Navigation Bar */}
+      <div className="viewer-bottombar">
+        <button
+          className="viewer-btn"
+          onClick={onPrevChapter}
+          disabled={chapterIndex <= 1}
+          title="الفصل السابق (PageUp)"
+        >
+          <ChevronsRight size={14} /> الفصل
+        </button>
+        <button
+          className="viewer-btn"
+          onClick={onFirstPage}
+          disabled={chapterPageIndex <= 0}
+          title="أول صفحة في الفصل (Home)"
+        >
+          <ChevronsRight size={14} />
+        </button>
+        <button
+          className="viewer-btn"
+          onClick={onPrevPage}
+          disabled={chapterPageIndex <= 0}
+          title="الصفحة السابقة"
+        >
+          <ChevronRight size={14} />
+        </button>
+
+        <span className="viewer-page-indicator">
+          صفحة <strong>{chapterPageIndex + 1}</strong> / {chapterTotalPages}{' '}
+          <span style={{ color: '#94a3b8' }} dir="ltr">
+            ({filename})
+          </span>
+        </span>
+
+        <button
+          className="viewer-btn"
+          onClick={onNextPage}
+          disabled={chapterPageIndex >= chapterTotalPages - 1}
+          title="الصفحة التالية"
+        >
+          <ChevronLeft size={14} />
+        </button>
+        <button
+          className="viewer-btn"
+          onClick={onLastPage}
+          disabled={chapterPageIndex >= chapterTotalPages - 1}
+          title="آخر صفحة في الفصل (End)"
+        >
+          <ChevronsLeft size={14} />
+        </button>
+        <button
+          className="viewer-btn"
+          onClick={onNextChapter}
+          disabled={chapterIndex >= totalChapters}
+          title="الفصل التالي (PageDown)"
+        >
+          الفصل <ChevronsLeft size={14} />
+        </button>
       </div>
     </div>
   );
