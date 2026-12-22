@@ -13,3 +13,4 @@ runtime/
 *.swp
 __pycache__/
 *.pyc
+ocr-service/__pycache__/main.cpython-312.pyc
