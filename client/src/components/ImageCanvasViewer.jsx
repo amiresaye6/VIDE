@@ -414,7 +414,7 @@ export default function ImageCanvasViewer({
                   pointerEvents: 'none',
                 }}
               >
-                {boxesOnPage.map((box) => {
+                {boxesOnPage.map((box, boxIdx) => {
                   const fIdx = fields.findIndex((f) => f.id === box.fieldId);
                   if (fIdx === -1) return null;
                   const f = fields[fIdx];
@@ -425,10 +425,21 @@ export default function ImageCanvasViewer({
                   const bh = box.height * imgSize.h;
                   const strokeW = Math.max(2, 2.5 / transform.scale);
                   const fontSize = Math.max(12, 13 / transform.scale);
+                  const orderIndex = box.selectionOrder || 1;
+                  const orderLabel = String(orderIndex);
+                  const badgeH = fontSize * 1.3;
+                  const badgeW = Math.max(
+                    badgeH,
+                    fontSize * (0.65 + orderLabel.length * 0.6)
+                  );
+                  const badgeY = by - badgeH >= 0 ? by - badgeH : by;
+                  const boxKey = box.id
+                    ? `box-${box.id}`
+                    : `${box.fieldId}-${orderIndex}-${boxIdx}`;
 
                   return (
                     <g
-                      key={box.fieldId}
+                      key={boxKey}
                       style={{ pointerEvents: 'auto', cursor: 'pointer' }}
                       onPointerDown={(ev) => {
                         if (!effectivePan && ev.button === 0) {
@@ -449,20 +460,23 @@ export default function ImageCanvasViewer({
                       />
                       <rect
                         x={bx}
-                        y={Math.max(0, by - fontSize * 1.35)}
-                        width={fontSize * 2.1}
-                        height={fontSize * 1.3}
+                        y={badgeY}
+                        width={badgeW}
+                        height={badgeH}
                         rx={3 / transform.scale}
                         fill={f.colorHex}
                       />
                       <text
-                        x={bx + fontSize * 0.4}
-                        y={Math.max(fontSize, by - fontSize * 0.35)}
+                        x={bx + badgeW / 2}
+                        y={badgeY + badgeH / 2}
+                        dy="0.35em"
+                        textAnchor="middle"
                         fill="#ffffff"
                         fontSize={fontSize * 0.85}
                         fontWeight="700"
+                        style={{ direction: 'ltr' }}
                       >
-                        #{fIdx + 1}
+                        {orderLabel}
                       </text>
                     </g>
                   );

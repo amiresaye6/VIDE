@@ -135,13 +135,28 @@ test('Express API end-to-end: projects, dynamic fields, chapters, save, and xlsx
             [f3]: '2026-03-15',
           },
           boxes: [
-            { fieldId: f0, pageFilename: '0001.jpg', x: 0.1, y: 0.12, width: 0.4, height: 0.04 },
+            { fieldId: f0, selectionOrder: 1, pageFilename: '0001.jpg', x: 0.1, y: 0.12, width: 0.4, height: 0.04 },
+            { fieldId: f1, selectionOrder: 1, pageFilename: '0001.jpg', x: 0.1, y: 0.2, width: 0.3, height: 0.04 },
+            { fieldId: f1, selectionOrder: 2, pageFilename: '0001.jpg', x: 0.45, y: 0.2, width: 0.3, height: 0.04 },
           ],
         }),
       }
     );
     const saveJson = await saveRes.json();
     assert.equal(saveJson.entryStatus, 'confirmed');
+
+    // Verify multiple boxes per field persist in selection order
+    const chAfterSave = await fetch(
+      `${baseUrl}/api/projects/Contract_2026_Alpha/films/1/chapters`
+    );
+    const chAfterSaveData = await chAfterSave.json();
+    const savedCh1Boxes = chAfterSaveData.chapters[0].entry.boxes;
+    const f1Boxes = savedCh1Boxes.filter((b) => b.fieldId === f1);
+    assert.equal(f1Boxes.length, 2);
+    assert.deepEqual(
+      f1Boxes.map((b) => b.selectionOrder),
+      [1, 2]
+    );
 
     // 6c. Settings API: get & browse archive root
     const rootRes = await fetch(`${baseUrl}/api/settings/archive-root`);

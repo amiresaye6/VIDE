@@ -9,3 +9,7 @@ ocr-service/.venv/
 ocr-service/models/
 runtime/
 .env
+.env.txt
+*.swp
+__pycache__/
+*.pyc

@@ -1,6 +1,6 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertCircle, Calendar, Check, Loader2, RotateCcw, Save, Settings } from 'lucide-react';
+import { AlertCircle, Calendar, Check, Copy, Loader2, RotateCcw, Save, Settings } from 'lucide-react';
 import {
   getFieldTypeLabel,
   parseCalendarDate,
@@ -19,6 +19,7 @@ export default function DynamicEntryForm({
   validationErrors = {},
   onSelectFieldIndex,
   onChangeValue,
+  onClearField,
   onConfirmFieldAndAdvance,
   onSaveDraft,
   onConfirmChapter,
@@ -30,6 +31,8 @@ export default function DynamicEntryForm({
   onToggleAutoAdvance,
 }) {
   const inputRefs = useRef([]);
+  const [copiedFieldId, setCopiedFieldId] = useState(null);
+  const copyTimerRef = useRef(null);
 
   useEffect(() => {
     const el = inputRefs.current[activeFieldIndex];
@@ -37,6 +40,51 @@ export default function DynamicEntryForm({
       el.focus();
     }
   }, [activeFieldIndex, chapter?.chapterIndex, focusTick]);
+
+  useEffect(() => {
+    setCopiedFieldId(null);
+    if (copyTimerRef.current) {
+      clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
+  }, [chapter?.chapterIndex]);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleCopyField = async (e, fieldId, value) => {
+    e.stopPropagation();
+    const text = String(value ?? '');
+    if (!text.trim()) return;
+
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const textarea = document.createElement('textarea');
+        textarea.value = text;
+        textarea.setAttribute('readonly', '');
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand('copy');
+        textarea.remove();
+      }
+      setCopiedFieldId(fieldId);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => {
+        setCopiedFieldId((curr) => (curr === fieldId ? null : curr));
+      }, 1500);
+    } catch {
+      // Ignore clipboard write errors
+    }
+  };
 
   const entryStatus = chapter?.entry?.status || 'empty';
 
@@ -123,9 +171,12 @@ export default function DynamicEntryForm({
         {fields.map((field, idx) => {
           const isActive = idx === activeFieldIndex;
           const isOcrBusy = ocrLoadingFieldId === field.id;
-          const box = boxes.find((b) => b.fieldId === field.id);
+          const fieldBoxes = boxes.filter((b) => b.fieldId === field.id);
           const fType = field.fieldType || 'text';
           const rawVal = values[field.id] ?? '';
+          const hasValue = String(rawVal).trim().length > 0;
+          const hasBoxes = fieldBoxes.length > 0;
+          const isCopied = copiedFieldId === field.id;
 
           // Live format validation + confirm-time required validation
           const liveTypeError = validateFieldValue(field, rawVal, false);
@@ -159,6 +210,11 @@ export default function DynamicEntryForm({
                   {field.isRequired && <span style={{ color: 'var(--danger)' }}>*</span>}
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                  {isCopied && (
+                    <span className="badge badge-green" style={{ fontSize: 10, padding: '1px 6px' }}>
+                      تم النسخ
+                    </span>
+                  )}
                   {fType !== 'text' && (
                     <span className="badge badge-gray" style={{ fontSize: 10, padding: '1px 6px' }}>
                       {fType === 'date'
@@ -173,8 +229,10 @@ export default function DynamicEntryForm({
                   <span style={{ fontSize: 11, color: 'var(--text-subtle)' }}>
                     {isOcrBusy
                       ? 'جاري القراءة...'
-                      : box
-                      ? `من: ${box.pageFilename}`
+                      : fieldBoxes.length === 1
+                      ? `من: ${fieldBoxes[0].pageFilename}`
+                      : fieldBoxes.length > 1
+                      ? `${fieldBoxes.length} تحديدات`
                       : getFieldTypeLabel(fType)}
                   </span>
                 </div>
@@ -260,6 +318,46 @@ export default function DynamicEntryForm({
                     />
                   )}
                 </div>
+
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={!hasValue}
+                  onClick={(e) => handleCopyField(e, field.id, rawVal)}
+                  title={isCopied ? 'تم النسخ!' : 'نسخ قيمة الحقل'}
+                  aria-label={isCopied ? 'تم النسخ' : `نسخ ${field.label}`}
+                  style={{
+                    padding: '7px 9px',
+                    flexShrink: 0,
+                    ...(isCopied
+                      ? {
+                          borderColor: '#86efac',
+                          background: '#f0fdf4',
+                          color: '#16a34a',
+                        }
+                      : {}),
+                  }}
+                >
+                  {isCopied ? <Check size={15} /> : <Copy size={15} />}
+                </button>
+
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={!hasValue && !hasBoxes}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onClearField?.(field.id);
+                  }}
+                  title="مسح الحقل وإزالة التحديدات"
+                  aria-label={`مسح ${field.label}`}
+                  style={{
+                    padding: '7px 9px',
+                    flexShrink: 0,
+                  }}
+                >
+                  <RotateCcw size={14} />
+                </button>
 
                 {fType === 'date' && (
                   <label

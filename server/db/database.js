@@ -50,6 +50,33 @@ function getDb() {
     );
   }
 
+  // Safe migration for existing databases with single-box-per-field constraint
+  const boxCols = dbInstance.prepare('PRAGMA table_info(chapter_ocr_boxes)').all();
+  if (!boxCols.some((c) => c.name === 'selection_order')) {
+    dbInstance.exec(`
+      BEGIN;
+      CREATE TABLE chapter_ocr_boxes_new (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        chapter_entry_id INTEGER NOT NULL REFERENCES chapter_entries(id) ON DELETE CASCADE,
+        field_id INTEGER NOT NULL REFERENCES contract_fields(id) ON DELETE CASCADE,
+        selection_order INTEGER NOT NULL DEFAULT 1,
+        page_filename TEXT NOT NULL,
+        x REAL NOT NULL,
+        y REAL NOT NULL,
+        width REAL NOT NULL,
+        height REAL NOT NULL
+      );
+      INSERT INTO chapter_ocr_boxes_new (
+        id, chapter_entry_id, field_id, selection_order, page_filename, x, y, width, height
+      )
+      SELECT id, chapter_entry_id, field_id, 1, page_filename, x, y, width, height
+      FROM chapter_ocr_boxes;
+      DROP TABLE chapter_ocr_boxes;
+      ALTER TABLE chapter_ocr_boxes_new RENAME TO chapter_ocr_boxes;
+      COMMIT;
+    `);
+  }
+
   // Hydrate persisted archive_root if saved in SQLite
   const savedRoot = dbInstance
     .prepare("SELECT value FROM app_settings WHERE key = 'archive_root'")

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowRight, FileSpreadsheet, HelpCircle, Settings } from 'lucide-react';
 import { api } from '../api/client';
@@ -7,6 +7,22 @@ import ChapterSidebar from '../components/ChapterSidebar';
 import ImageCanvasViewer from '../components/ImageCanvasViewer';
 import DynamicEntryForm from '../components/DynamicEntryForm';
 import ExportModal from '../components/ExportModal';
+
+function normalizeBoxes(rawBoxes = []) {
+  const countsByField = new Map();
+  return rawBoxes.map((b) => {
+    const nextOrder = (countsByField.get(b.fieldId) || 0) + 1;
+    const selectionOrder =
+      Number.isInteger(b.selectionOrder) && b.selectionOrder > 0
+        ? b.selectionOrder
+        : nextOrder;
+    countsByField.set(b.fieldId, Math.max(nextOrder, selectionOrder));
+    return {
+      ...b,
+      selectionOrder,
+    };
+  });
+}
 
 export default function WorkspacePage() {
   const { projectName, filmId } = useParams();
@@ -24,6 +40,8 @@ export default function WorkspacePage() {
 
   const [formValues, setFormValues] = useState({});
   const [formBoxes, setFormBoxes] = useState([]);
+  const formValuesRef = useRef({});
+  const formBoxesRef = useRef([]);
   const [validationErrors, setValidationErrors] = useState({});
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
@@ -75,8 +93,12 @@ export default function WorkspacePage() {
 
   useEffect(() => {
     if (!activeChapter) return;
-    setFormValues({ ...(activeChapter.entry?.values || {}) });
-    setFormBoxes([...(activeChapter.entry?.boxes || [])]);
+    const nextValues = { ...(activeChapter.entry?.values || {}) };
+    const nextBoxes = normalizeBoxes(activeChapter.entry?.boxes || []);
+    formValuesRef.current = nextValues;
+    formBoxesRef.current = nextBoxes;
+    setFormValues(nextValues);
+    setFormBoxes(nextBoxes);
     setValidationErrors({});
     setOcrMessage(null);
   }, [activeChapterIdx, activeChapter?.chapterIndex]);
@@ -97,8 +119,8 @@ export default function WorkspacePage() {
       if (!activeChapter) return null;
       setSaving(true);
       try {
-        const vals = valuesOverride || formValues;
-        const bxs = boxesOverride || formBoxes;
+        const vals = valuesOverride || formValuesRef.current;
+        const bxs = boxesOverride || formBoxesRef.current;
         const refFile = currentPage?.filename || activeChapter.startFilename;
         const res = await api.saveChapterEntry(
           decodedProject,
@@ -144,10 +166,14 @@ export default function WorkspacePage() {
     const field = fields.find((f) => f.id === box.fieldId);
     if (!field) return;
 
-    const nextBoxes = [
-      ...formBoxes.filter((b) => b.fieldId !== box.fieldId),
-      box,
-    ];
+    const currentBoxes = formBoxesRef.current;
+    const existingForField = currentBoxes.filter((b) => b.fieldId === box.fieldId);
+    const selectionOrder =
+      existingForField.reduce((max, b) => Math.max(max, b.selectionOrder || 0), 0) + 1;
+
+    const newBox = { ...box, selectionOrder };
+    const nextBoxes = [...currentBoxes, newBox];
+    formBoxesRef.current = nextBoxes;
     setFormBoxes(nextBoxes);
     setOcrLoadingFieldId(field.id);
     setOcrMessage(null);
@@ -167,19 +193,39 @@ export default function WorkspacePage() {
         },
       });
 
-      const extracted = res.text || '';
-      const nextValues = { ...formValues, [field.id]: extracted };
+      const extracted = String(res.text || '').trim();
+      const currentRaw = String(formValuesRef.current[field.id] ?? '');
+      const currentTrimmed = currentRaw.trim();
+      const nextFieldValue = extracted
+        ? currentTrimmed
+          ? `${currentTrimmed} - ${extracted}`
+          : extracted
+        : currentRaw;
+
+      const nextValues = { ...formValuesRef.current, [field.id]: nextFieldValue };
+      formValuesRef.current = nextValues;
       setFormValues(nextValues);
+      if (extracted) {
+        setValidationErrors((prev) => {
+          if (!prev[field.id]) return prev;
+          const copy = { ...prev };
+          delete copy[field.id];
+          return copy;
+        });
+      }
       setOcrMessage({
         type: 'success',
         text: extracted
-          ? `تم الاستخراج (${res.durationMs}ms): "${extracted}" — اضغط Enter للتأكيد والانتقال للحقل التالي`
+          ? `تمت الإضافة (#${selectionOrder} · ${res.durationMs}ms): "${extracted}" — حدد منطقة أخرى للإلحاق أو اضغط Enter للتأكيد`
           : `انتهت القراءة (${res.durationMs}ms) — لم يتم اكتشاف نص، يمكنك الكتابة يدوياً.`,
       });
       setFocusTick((t) => t + 1);
 
-      await persistChapter('draft', nextValues, nextBoxes);
+      await persistChapter('draft', nextValues, formBoxesRef.current);
     } catch (err) {
+      const revertedBoxes = formBoxesRef.current.filter((b) => b !== newBox);
+      formBoxesRef.current = revertedBoxes;
+      setFormBoxes(revertedBoxes);
       setOcrMessage({ type: 'error', text: err.message });
     } finally {
       setOcrLoadingFieldId(null);
@@ -188,10 +234,30 @@ export default function WorkspacePage() {
   };
 
   const handleClearActiveBox = async (fieldId) => {
-    const nextBoxes = formBoxes.filter((b) => b.fieldId !== fieldId);
+    const nextBoxes = formBoxesRef.current.filter((b) => b.fieldId !== fieldId);
+    formBoxesRef.current = nextBoxes;
     setFormBoxes(nextBoxes);
-    if (activeChapter) {
-      await persistChapter('draft', formValues, nextBoxes);
+    if (activeChapter && activeChapter.entry?.status !== 'empty') {
+      await persistChapter('draft', formValuesRef.current, nextBoxes);
+    }
+  };
+
+  const handleClearField = async (fieldId) => {
+    const nextValues = { ...formValuesRef.current, [fieldId]: '' };
+    const nextBoxes = formBoxesRef.current.filter((b) => b.fieldId !== fieldId);
+    formValuesRef.current = nextValues;
+    formBoxesRef.current = nextBoxes;
+    setFormValues(nextValues);
+    setFormBoxes(nextBoxes);
+    setValidationErrors((prev) => {
+      if (!prev[fieldId]) return prev;
+      const copy = { ...prev };
+      delete copy[fieldId];
+      return copy;
+    });
+    setOcrMessage(null);
+    if (activeChapter && activeChapter.entry?.status !== 'empty') {
+      await persistChapter('draft', nextValues, nextBoxes);
     }
   };
 
@@ -243,6 +309,8 @@ export default function WorkspacePage() {
   );
 
   const handleClearChapter = () => {
+    formValuesRef.current = {};
+    formBoxesRef.current = [];
     setFormValues({});
     setFormBoxes([]);
     setValidationErrors({});
@@ -448,7 +516,16 @@ export default function WorkspacePage() {
           validationErrors={validationErrors}
           onSelectFieldIndex={setActiveFieldIdx}
           onChangeValue={(fieldId, val) => {
-            setFormValues((prev) => ({ ...prev, [fieldId]: val }));
+            const nextValues = { ...formValuesRef.current, [fieldId]: val };
+            formValuesRef.current = nextValues;
+            setFormValues(nextValues);
+            if (val === '') {
+              const nextBoxes = formBoxesRef.current.filter((b) => b.fieldId !== fieldId);
+              if (nextBoxes.length !== formBoxesRef.current.length) {
+                formBoxesRef.current = nextBoxes;
+                setFormBoxes(nextBoxes);
+              }
+            }
             setValidationErrors((prev) => {
               if (!prev[fieldId]) return prev;
               const copy = { ...prev };
@@ -456,6 +533,7 @@ export default function WorkspacePage() {
               return copy;
             });
           }}
+          onClearField={handleClearField}
           onConfirmFieldAndAdvance={handleConfirmFieldAndAdvance}
           onSaveDraft={() => persistChapter('draft')}
           onConfirmChapter={handleConfirmChapter}
