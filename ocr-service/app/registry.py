@@ -7,6 +7,7 @@ from .config import Settings
 from .providers import (
     FallbackOcrProvider,
     MockOcrProvider,
+    NuqtaOcrProvider,
     OcrProvider,
     PaddleOcrProvider,
     ProviderUnavailableError,
@@ -89,6 +90,7 @@ class ProviderRegistry:
 def build_default_registry(settings: Settings) -> ProviderRegistry:
     registry = ProviderRegistry(default_provider=settings.default_provider)
     registry.register("paddle", lambda: PaddleOcrProvider(settings))
+    registry.register("nuqta", lambda: NuqtaOcrProvider(settings))
     registry.register("vlm", lambda: VlmHttpOcrProvider(settings))
     registry.register("mock", lambda: MockOcrProvider())
 

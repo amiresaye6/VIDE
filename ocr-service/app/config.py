@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Optional
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -46,6 +47,11 @@ class Settings:
     vlm_api_key: str = ""
     vlm_model: str = "qwen2.5vl:3b"
     vlm_timeout_sec: float = 45.0
+    nuqta_model_name: str = "SalahALHaismawi/Nuqta-Arabic-OCR-0.8B"
+    nuqta_base_url: Optional[str] = None
+    nuqta_timeout_seconds: float = 60.0
+    nuqta_device: str = "auto"
+    nuqta_max_new_tokens: int = 512
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -75,6 +81,8 @@ class Settings:
             or "paddle"
         ).strip().lower()
 
+        nuqta_base_raw = os.environ.get("OCR_NUQTA_BASE_URL", "").strip()
+
         return cls(
             host=os.environ.get("OCR_HOST", "127.0.0.1").strip(),
             port=int(os.environ.get("OCR_PORT", "8001")),
@@ -93,4 +101,11 @@ class Settings:
             vlm_api_key=os.environ.get("OCR_VLM_API_KEY", "").strip(),
             vlm_model=os.environ.get("OCR_VLM_MODEL", "qwen2.5vl:3b").strip(),
             vlm_timeout_sec=float(os.environ.get("OCR_VLM_TIMEOUT_SEC", "45.0")),
+            nuqta_model_name=os.environ.get(
+                "OCR_NUQTA_MODEL", "SalahALHaismawi/Nuqta-Arabic-OCR-0.8B"
+            ).strip(),
+            nuqta_base_url=nuqta_base_raw or None,
+            nuqta_timeout_seconds=float(os.environ.get("OCR_NUQTA_TIMEOUT", "60.0")),
+            nuqta_device=os.environ.get("OCR_NUQTA_DEVICE", "auto").strip().lower(),
+            nuqta_max_new_tokens=int(os.environ.get("OCR_NUQTA_MAX_NEW_TOKENS", "512")),
         )
