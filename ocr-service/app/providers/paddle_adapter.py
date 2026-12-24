@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib.util
 import threading
 import time
 from typing import Any, Optional
@@ -27,6 +28,9 @@ class PaddleOcrProvider(OcrProvider):
 
     def is_available(self) -> tuple[bool, Optional[str]]:
         try:
+            # On Windows, torch must be imported before paddle/paddlex to avoid DLL conflicts
+            if importlib.util.find_spec("torch") is not None:
+                import torch  # noqa: F401
             import paddleocr  # noqa: F401
 
             return True, None
@@ -55,6 +59,8 @@ class PaddleOcrProvider(OcrProvider):
                 return self._engines[cache_key]
 
             try:
+                if importlib.util.find_spec("torch") is not None:
+                    import torch  # noqa: F401
                 from paddleocr import PaddleOCR
             except Exception as exc:
                 raise ProviderUnavailableError(f"Failed to import paddleocr: {exc}") from exc

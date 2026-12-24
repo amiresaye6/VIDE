@@ -172,11 +172,18 @@ class NuqtaOcrProvider(OcrProvider):
                     model_name,
                     cache_dir=str(cache_dir),
                 )
-                model = AutoModelForImageTextToText.from_pretrained(
-                    model_name,
-                    cache_dir=str(cache_dir),
-                    torch_dtype=dtype,
-                ).to(device)
+                try:
+                    model = AutoModelForImageTextToText.from_pretrained(
+                        model_name,
+                        cache_dir=str(cache_dir),
+                        dtype=dtype,
+                    ).to(device)
+                except TypeError:
+                    model = AutoModelForImageTextToText.from_pretrained(
+                        model_name,
+                        cache_dir=str(cache_dir),
+                        torch_dtype=dtype,
+                    ).to(device)
                 model.eval()
             except Exception as exc:
                 raise ProviderUnavailableError(
