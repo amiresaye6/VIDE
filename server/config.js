@@ -25,9 +25,10 @@ const config = {
   },
   dbPath: resolveFromRoot(process.env.DB_PATH, './data/vide.db'),
   ocrEngine: process.env.OCR_ENGINE || 'paddle',
-  ocrServiceUrl: process.env.OCR_SERVICE_URL || 'http://127.0.0.1:8001',
+  ocrProvider: (process.env.OCR_PROVIDER || '').trim(),
+  ocrServiceUrl: (process.env.OCR_SERVICE_URL || 'http://127.0.0.1:8001').replace(/\/+$/, ''),
   ocrTimeoutMs: Number(process.env.OCR_TIMEOUT_MS || 20000),
-  ocrModelsDir: resolveFromRoot(process.env.OCR_MODELS_DIR, './ocr-service/models'),
+  ocrApiKey: (process.env.OCR_API_KEY || '').trim(),
 };
 
 module.exports = config;

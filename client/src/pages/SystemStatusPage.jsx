@@ -40,7 +40,8 @@ export default function SystemStatusPage({ onRefreshHealth }) {
     setWarmupMsg('');
     try {
       const res = await api.warmupOcr('ar');
-      setWarmupMsg(`تم تحميل نماذج PaddleOCR العربية والإنجليزية بنجاح (${res.lang}).`);
+      const providerLabel = res.provider ? ` (${res.provider})` : '';
+      setWarmupMsg(`تمت تهيئة نماذج OCR بنجاح${providerLabel} (${res.lang}).`);
       await load();
     } catch (err) {
       setWarmupMsg(`خطأ في تهيئة النماذج: ${err.message}`);
@@ -90,14 +91,17 @@ export default function SystemStatusPage({ onRefreshHealth }) {
           <section className="card">
             <div className="card-header">
               <span className="card-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <Cpu size={16} /> محرك PaddleOCR المحلي
+                <Cpu size={16} /> خدمة OCR المحلية
               </span>
               <span className={`badge ${health.ocr?.ok ? 'badge-green' : 'badge-red'}`}>
                 {health.ocr?.ok ? 'متصل' : 'غير متصل'}
               </span>
             </div>
             <div className="card-body" style={{ fontSize: 13, display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <div><strong>المحرك:</strong> <span dir="ltr">{health.ocr?.engine || 'paddleocr'}</span></div>
+              <div>
+                <strong>المزود النشط:</strong>{' '}
+                <span dir="ltr">{health.ocr?.provider || health.ocr?.engine || 'ocr'}</span>
+              </div>
               {health.ocr?.ok ? (
                 <>
                   <div>
@@ -106,10 +110,31 @@ export default function SystemStatusPage({ onRefreshHealth }) {
                       ? health.ocr.loadedLanguages.join(', ')
                       : 'تحميل كسول (تُحمَّل عند أول تحديد أو بالتهيئة المسبقة)'}
                   </div>
-                  <div><strong>مجلد النماذج:</strong> <span dir="ltr">{health.ocr.modelsDir}</span></div>
+                  {health.ocr.providers?.length > 0 && (
+                    <div>
+                      <strong>المزودات المسجلة:</strong>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
+                        {health.ocr.providers.map((p) => (
+                          <span
+                            key={p.id}
+                            className={`badge ${p.available ? (p.isDefault ? 'badge-blue' : 'badge-green') : 'badge-gray'}`}
+                            title={p.error || p.name}
+                            dir="ltr"
+                          >
+                            {p.id}
+                            {p.isDefault ? ' (default)' : ''}
+                            {!p.available ? ' (unavailable)' : ''}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {health.ocr.modelsDir && (
+                    <div><strong>مجلد النماذج:</strong> <span dir="ltr">{health.ocr.modelsDir}</span></div>
+                  )}
                   <button className="btn btn-sm btn-dark" onClick={handleWarmup} disabled={warming}>
                     {warming && <Loader2 size={14} className="spin" />}
-                    {warming ? 'جاري تحميل نماذج العربية والإنجليزية...' : 'تهيئة نماذج العربية والإنجليزية مسبقاً'}
+                    {warming ? 'جاري تهيئة نماذج OCR...' : 'تهيئة نماذج OCR مسبقاً'}
                   </button>
                 </>
               ) : (

@@ -163,7 +163,7 @@ export default function DynamicEntryForm({
             }}
           >
             <Loader2 size={15} className="spin" />
-            <span>جاري تشغيل نموذج القراءة التلقائية (PaddleOCR)...</span>
+            <span>جاري تشغيل نموذج القراءة التلقائية (OCR)...</span>
           </div>
         )}
 

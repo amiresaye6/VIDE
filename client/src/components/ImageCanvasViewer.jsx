@@ -435,7 +435,7 @@ export default function ImageCanvasViewer({
           <div className="ocr-loading-overlay">
             <Loader2 size={18} className="spin" color="#60a5fa" />
             <span>
-              جاري استخراج النص عبر PaddleOCR
+              جاري استخراج النص عبر خدمة OCR
               {activeField ? ` لحقل «${activeField.label}»` : ''}...
             </span>
           </div>

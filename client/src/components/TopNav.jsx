@@ -4,6 +4,7 @@ import { Activity, Layers } from 'lucide-react';
 
 export default function TopNav({ health }) {
   const ocrOk = Boolean(health?.ocr?.ok);
+  const ocrProvider = health?.ocr?.provider || health?.ocr?.engine;
 
   return (
     <header className="topnav">
@@ -31,11 +32,13 @@ export default function TopNav({ health }) {
         <Link
           to="/system"
           className={`status-pill ${ocrOk ? 'ok' : 'warn'}`}
-          title="عرض حالة النظام ومحرك PaddleOCR المحلي"
+          title="عرض حالة النظام وخدمة OCR المحلية"
         >
           <span className="status-dot" />
           <Activity size={13} />
-          <span>{ocrOk ? 'PaddleOCR جاهز' : 'محرك OCR غير متصل'}</span>
+          <span>
+            {ocrOk ? `OCR جاهز${ocrProvider ? ` (${ocrProvider})` : ''}` : 'خدمة OCR غير متصلة'}
+          </span>
         </Link>
       </div>
     </header>
