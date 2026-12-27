@@ -1,5 +1,6 @@
 import io
 import json
+import os
 import sys
 import types
 import unittest
@@ -243,6 +244,49 @@ class NuqtaAdapterTests(unittest.TestCase):
         self.assertIsNone(body["confidence"])
         self.assertGreaterEqual(body["durationMs"], 0)
         self.assertEqual(body["model"], settings.nuqta_model_name)
+
+    def test_offline_only_enforces_local_files_only_and_hf_env(self):
+        with patch.dict(os.environ, {"OCR_OFFLINE_ONLY": "true"}, clear=False):
+            cfg = Settings.from_env()
+        self.assertTrue(cfg.offline_only)
+        self.assertEqual(os.environ.get("HF_HUB_OFFLINE"), "1")
+        self.assertEqual(os.environ.get("TRANSFORMERS_OFFLINE"), "1")
+
+        provider = NuqtaOcrProvider(Settings(nuqta_base_url=None, offline_only=True))
+        recorded = {}
+
+        class FakeProcessor:
+            @classmethod
+            def from_pretrained(cls, model_name, **kwargs):
+                recorded["processor_kwargs"] = kwargs
+                return cls()
+
+        class FakeModel:
+            @classmethod
+            def from_pretrained(cls, model_name, **kwargs):
+                recorded["model_kwargs"] = kwargs
+                return cls()
+
+            def to(self, device):
+                return self
+
+            def eval(self):
+                return self
+
+        fake_transformers = types.SimpleNamespace(
+            AutoProcessor=FakeProcessor,
+            AutoModelForImageTextToText=FakeModel,
+        )
+        fake_torch = types.SimpleNamespace(
+            cuda=types.SimpleNamespace(is_available=lambda: False),
+            float32="fp32",
+        )
+
+        with patch.dict(sys.modules, {"transformers": fake_transformers, "torch": fake_torch}):
+            provider._load_local_model("SalahALHaismawi/Nuqta-Arabic-OCR-0.8B")
+
+        self.assertIs(recorded["processor_kwargs"]["local_files_only"], True)
+        self.assertIs(recorded["model_kwargs"]["local_files_only"], True)
 
 
 if __name__ == "__main__":

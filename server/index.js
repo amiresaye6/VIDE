@@ -47,5 +47,7 @@ app.use((err, req, res, _next) => {
 app.listen(config.port, config.host, () => {
   console.log(`VIDE server listening at http://${config.host}:${config.port}`);
   console.log(`Archive Root: ${config.archiveRoot}`);
-  console.log(`OCR Service:  ${config.ocrServiceUrl} (${config.ocrEngine})`);
+  console.log(
+    `OCR Service:  ${config.ocrServiceUrl} (provider: ${config.ocrProvider || 'service-default'})`
+  );
 });

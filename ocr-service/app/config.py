@@ -43,6 +43,7 @@ class Settings:
     api_key: str = ""
     cors_origins: list[str] = field(default_factory=lambda: ["*"])
     enable_preprocessing: bool = True
+    offline_only: bool = True
     vlm_base_url: str = "http://127.0.0.1:11434/v1"
     vlm_api_key: str = ""
     vlm_model: str = "qwen2.5vl:3b"
@@ -65,12 +66,24 @@ class Settings:
             models_dir = models_dir.resolve()
         models_dir.mkdir(parents=True, exist_ok=True)
 
+        offline_only = _parse_bool(os.environ.get("OCR_OFFLINE_ONLY"), default=True)
+
         # Keep Paddle/PaddleOCR/PaddleX caches self-contained inside models_dir
         os.environ.setdefault("PADDLE_HOME", str(models_dir))
         os.environ.setdefault("PADDLEOCR_HOME", str(models_dir))
         os.environ.setdefault("PADDLE_PDX_CACHE_HOME", str(models_dir))
         os.environ.setdefault("DISABLE_MODEL_SOURCE_CHECK", "True")
         os.environ.setdefault("PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK", "True")
+
+        # Keep HuggingFace / Transformers caches inside models_dir/nuqta and enforce offline mode
+        nuqta_cache_dir = (models_dir / "nuqta").resolve()
+        os.environ.setdefault("HF_HOME", str(nuqta_cache_dir))
+        os.environ.setdefault("HF_HUB_CACHE", str(nuqta_cache_dir))
+        os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
+        os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
+        if offline_only:
+            os.environ["HF_HUB_OFFLINE"] = "1"
+            os.environ["TRANSFORMERS_OFFLINE"] = "1"
 
         raw_origins = os.environ.get("OCR_CORS_ORIGINS", "*").strip()
         cors_origins = [o.strip() for o in raw_origins.split(",") if o.strip()] or ["*"]
@@ -95,6 +108,7 @@ class Settings:
             enable_preprocessing=_parse_bool(
                 os.environ.get("OCR_ENABLE_PREPROCESSING"), default=True
             ),
+            offline_only=offline_only,
             vlm_base_url=os.environ.get(
                 "OCR_VLM_BASE_URL", "http://127.0.0.1:11434/v1"
             ).strip(),

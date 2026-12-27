@@ -3,38 +3,35 @@ setlocal
 cd /d "%~dp0"
 
 echo ==================================================
-echo   Standalone Modular OCR Service (Port 8001)
+echo   Standalone Modular OCR Service (100%% Offline)
 echo ==================================================
 
-set "NUQTA_HTTP_URL="
-if exist ".env" (
-  for /f "tokens=1,* delims==" %%A in ('findstr /R /C:"^OCR_NUQTA_BASE_URL=." ".env" 2^>nul') do set "NUQTA_HTTP_URL=%%B"
-)
-if defined NUQTA_HTTP_URL (
-  if exist "models\nuqta\nuqta-ocr-0.8b-Q4_K_M.gguf" (
-    netstat -ano | findstr ":8080 " | findstr "LISTENING" >nul
-    if errorlevel 1 (
-      set "LLAMA_EXE="
-      for /f "delims=" %%I in ('where llama-server 2^>nul') do if not defined LLAMA_EXE set "LLAMA_EXE=%%I"
-      if not defined LLAMA_EXE if exist "%LOCALAPPDATA%\Microsoft\WinGet\Links\llama-server.exe" (
-        set "LLAMA_EXE=%LOCALAPPDATA%\Microsoft\WinGet\Links\llama-server.exe"
-      )
-      if not defined LLAMA_EXE (
-        for /d %%D in ("%LOCALAPPDATA%\Microsoft\WinGet\Packages\ggml.llamacpp*") do (
-          if exist "%%D\llama-server.exe" set "LLAMA_EXE=%%D\llama-server.exe"
-        )
-      )
-      if defined LLAMA_EXE (
-        echo Starting Nuqta GGUF server on 127.0.0.1:8080...
-        start "Nuqta GGUF Server" /min "%LLAMA_EXE%" -m "%~dp0models\nuqta\nuqta-ocr-0.8b-Q4_K_M.gguf" --mmproj "%~dp0models\nuqta\nuqta-ocr-0.8b-mmproj-f16.gguf" -c 16384 --jinja --host 127.0.0.1 --port 8080
-      )
-    )
-  )
+if not exist ".env" if exist ".env.example" (
+  copy ".env.example" ".env" >nul
 )
 
+set "OCR_OFFLINE_ONLY=true"
+set "HF_HUB_OFFLINE=1"
+set "TRANSFORMERS_OFFLINE=1"
+
+set "OCR_HOST_VAL=127.0.0.1"
+set "OCR_PORT_VAL=8001"
+if exist ".env" (
+  for /f "tokens=1,* delims==" %%A in ('findstr /R /C:"^OCR_HOST=." ".env" 2^>nul') do set "OCR_HOST_VAL=%%B"
+  for /f "tokens=1,* delims==" %%A in ('findstr /R /C:"^OCR_PORT=." ".env" 2^>nul') do set "OCR_PORT_VAL=%%B"
+)
+
+netstat -ano | findstr ":%OCR_PORT_VAL% " | findstr "LISTENING" >nul
+if not errorlevel 1 (
+  echo Port %OCR_PORT_VAL% is already listening. Stop the existing OCR service before restarting.
+  pause
+  exit /b 1
+)
+
+echo Starting OCR Service on %OCR_HOST_VAL%:%OCR_PORT_VAL%...
 if exist ".venv\Scripts\python.exe" (
-  ".venv\Scripts\python.exe" -m uvicorn app.main:app --host 127.0.0.1 --port 8001
+  ".venv\Scripts\python.exe" -m uvicorn app.main:app --host %OCR_HOST_VAL% --port %OCR_PORT_VAL%
 ) else (
-  python -m uvicorn app.main:app --host 127.0.0.1 --port 8001
+  python -m uvicorn app.main:app --host %OCR_HOST_VAL% --port %OCR_PORT_VAL%
 )
 pause

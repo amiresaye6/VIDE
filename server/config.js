@@ -10,6 +10,8 @@ function resolveFromRoot(targetPath, fallback) {
 
 let currentArchiveRoot = resolveFromRoot(process.env.ARCHIVE_ROOT, './sample_archive');
 
+const configuredOcrProvider = (process.env.OCR_PROVIDER || process.env.OCR_ENGINE || '').trim();
+
 const config = {
   rootDir,
   port: Number(process.env.PORT || 3000),
@@ -24,8 +26,8 @@ const config = {
     return currentArchiveRoot;
   },
   dbPath: resolveFromRoot(process.env.DB_PATH, './data/vide.db'),
-  ocrEngine: process.env.OCR_ENGINE || 'paddle',
-  ocrProvider: (process.env.OCR_PROVIDER || '').trim(),
+  ocrEngine: configuredOcrProvider || 'service-default',
+  ocrProvider: configuredOcrProvider,
   ocrServiceUrl: (process.env.OCR_SERVICE_URL || 'http://127.0.0.1:8001').replace(/\/+$/, ''),
   ocrTimeoutMs: Number(process.env.OCR_TIMEOUT_MS || 20000),
   ocrApiKey: (process.env.OCR_API_KEY || '').trim(),

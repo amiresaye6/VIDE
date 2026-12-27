@@ -5,6 +5,8 @@ import binascii
 import hmac
 import io
 import json
+import logging
+from contextlib import asynccontextmanager
 from typing import Any, Optional
 
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
@@ -55,10 +57,22 @@ def create_app(
     cfg = settings or Settings.from_env()
     reg = registry or build_default_registry(cfg)
 
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        logger = logging.getLogger("uvicorn.error")
+        logger.info(
+            "OCR Service ready | defaultProvider=%s | offlineOnly=%s | modelsDir=%s",
+            reg.default_provider,
+            cfg.offline_only,
+            cfg.models_dir,
+        )
+        yield
+
     app = FastAPI(
         title="Standalone Modular OCR Service",
         version="2.0.0",
         description="Decoupled OCR microservice supporting interchangeable model adapters.",
+        lifespan=lifespan,
     )
     app.state.settings = cfg
     app.state.registry = reg

@@ -168,26 +168,35 @@ class NuqtaOcrProvider(OcrProvider):
                 dtype = torch.float32
 
             try:
+                local_only = bool(self.settings.offline_only)
                 processor = AutoProcessor.from_pretrained(
                     model_name,
                     cache_dir=str(cache_dir),
+                    local_files_only=local_only,
                 )
                 try:
                     model = AutoModelForImageTextToText.from_pretrained(
                         model_name,
                         cache_dir=str(cache_dir),
+                        local_files_only=local_only,
                         dtype=dtype,
                     ).to(device)
                 except TypeError:
                     model = AutoModelForImageTextToText.from_pretrained(
                         model_name,
                         cache_dir=str(cache_dir),
+                        local_files_only=local_only,
                         torch_dtype=dtype,
                     ).to(device)
                 model.eval()
             except Exception as exc:
+                hint = (
+                    " (offline mode is active; run setup-ocr.bat / setup-vide.bat once with internet to cache weights)"
+                    if self.settings.offline_only
+                    else ""
+                )
                 raise ProviderUnavailableError(
-                    f"Failed to load local Nuqta model '{model_name}': {exc}"
+                    f"Failed to load local Nuqta model '{model_name}'{hint}: {exc}"
                 ) from exc
 
             bundle = (model, processor, device)
