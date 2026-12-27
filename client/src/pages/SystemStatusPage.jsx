@@ -132,6 +132,16 @@ export default function SystemStatusPage({ onRefreshHealth }) {
                   {health.ocr.modelsDir && (
                     <div><strong>مجلد النماذج:</strong> <span dir="ltr">{health.ocr.modelsDir}</span></div>
                   )}
+                  {health.ocr.queue && (
+                    <div>
+                      <strong>صف الانتظار:</strong>{' '}
+                      <span dir="ltr">
+                        {health.ocr.queue.backend} · workers: {health.ocr.queue.workers} · queued:{' '}
+                        {health.ocr.queue.queuedCount} · processing: {health.ocr.queue.processingCount} /{' '}
+                        {health.ocr.queue.maxSize}
+                      </span>
+                    </div>
+                  )}
                   <button className="btn btn-sm btn-dark" onClick={handleWarmup} disabled={warming}>
                     {warming && <Loader2 size={14} className="spin" />}
                     {warming ? 'جاري تهيئة نماذج OCR...' : 'تهيئة نماذج OCR مسبقاً'}

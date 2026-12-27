@@ -25,6 +25,7 @@ export default function DynamicEntryForm({
   onConfirmChapter,
   onClearChapter,
   ocrLoadingFieldId,
+  ocrQueueState,
   ocrMessage,
   saving,
   autoAdvanceChapter,
@@ -163,7 +164,11 @@ export default function DynamicEntryForm({
             }}
           >
             <Loader2 size={15} className="spin" />
-            <span>جاري تشغيل نموذج القراءة التلقائية (OCR)...</span>
+            <span>
+              {ocrQueueState?.status === 'queued' && ocrQueueState.queuePosition > 0
+                ? `الطلب في قائمة الانتظار (الترتيب: ${ocrQueueState.queuePosition})...`
+                : 'جاري تشغيل نموذج القراءة التلقائية (OCR)...'}
+            </span>
           </div>
         )}
 

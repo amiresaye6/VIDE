@@ -4,7 +4,7 @@ const fs = require('fs');
 const config = require('../config');
 const { getDb } = require('../db/database');
 const { checkArchiveRootAccessible, listProjectsFromDisk } = require('../services/fsScanner');
-const { checkOcrHealth, getOcrProviders, warmupOcr } = require('../services/ocrService');
+const { checkOcrHealth, getOcrProviders, getQueueStats, warmupOcr } = require('../services/ocrService');
 
 const router = express.Router();
 
@@ -61,6 +61,15 @@ router.get('/ocr-providers', async (req, res, next) => {
   try {
     const providers = await getOcrProviders();
     res.json({ providers });
+  } catch (err) {
+    res.status(502).json({ error: err.message });
+  }
+});
+
+router.get('/ocr-queue', async (req, res) => {
+  try {
+    const queue = await getQueueStats();
+    res.json({ queue });
   } catch (err) {
     res.status(502).json({ error: err.message });
   }

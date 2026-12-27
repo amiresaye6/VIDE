@@ -1,6 +1,7 @@
 .venv/
 models/
 wheels/
+data/
 .env
 __pycache__/
 *.pyc

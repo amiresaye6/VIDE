@@ -66,6 +66,17 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  submitOcrJob: (payload) =>
+    request('/api/ocr/jobs', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  getOcrJobStatus: (jobId) =>
+    request(`/api/ocr/jobs/${encodeURIComponent(jobId)}`),
+  cancelOcrJob: (jobId) =>
+    request(`/api/ocr/jobs/${encodeURIComponent(jobId)}`, {
+      method: 'DELETE',
+    }),
   getExportPreview: (project, filmId = null, includeDrafts = true) => {
     const params = new URLSearchParams({
       preview: '1',

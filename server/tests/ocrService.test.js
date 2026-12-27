@@ -20,8 +20,26 @@ test('ocrService HTTP client communicates with decoupled ocr-service endpoints',
           models_dir: '/tmp/models',
           loaded_languages: ['ar'],
           providers: [{ id: 'mock', name: 'Mock OCR', available: true, isDefault: true }],
+          queue: { backend: 'sqlite', workers: 1, queuedCount: 0, processingCount: 0, maxSize: 100 },
         })
       );
+      return;
+    }
+    if (req.url === '/queue/stats') {
+      res.end(JSON.stringify({ backend: 'sqlite', workers: 1, queuedCount: 1, processingCount: 1, maxSize: 100 }));
+      return;
+    }
+    if (req.url === '/ocr/jobs' && req.method === 'POST') {
+      res.statusCode = 202;
+      res.end(JSON.stringify({ jobId: 'job-123', status: 'queued', queuePosition: 2, provider: 'mock', createdAt: '2026-12-27T00:00:00Z' }));
+      return;
+    }
+    if (req.url === '/ocr/jobs/job-123' && req.method === 'GET') {
+      res.end(JSON.stringify({ jobId: 'job-123', status: 'completed', queuePosition: 0, provider: 'mock', createdAt: '2026-12-27T00:00:00Z', result: { text: 'QUEUED_TEXT', provider: 'mock', engine: 'mock', durationMs: 15, lang: 'ar' } }));
+      return;
+    }
+    if (req.url === '/ocr/jobs/job-123' && req.method === 'DELETE') {
+      res.end(JSON.stringify({ jobId: 'job-123', status: 'cancelled', queuePosition: 0, provider: 'mock', createdAt: '2026-12-27T00:00:00Z' }));
       return;
     }
     if (req.url === '/providers') {
@@ -66,6 +84,21 @@ test('ocrService HTTP client communicates with decoupled ocr-service endpoints',
     assert.equal(health.ok, true);
     assert.equal(health.provider, 'mock');
     assert.equal(health.providers.length, 1);
+    assert.equal(health.queue.backend, 'sqlite');
+
+    const qStats = await ocrService.getQueueStats();
+    assert.equal(qStats.queuedCount, 1);
+
+    const submitted = await ocrService.submitOcrJob(Buffer.from('png'), 'ara+eng', { provider: 'mock' });
+    assert.equal(submitted.jobId, 'job-123');
+    assert.equal(submitted.queuePosition, 2);
+
+    const polled = await ocrService.getOcrJobStatus('job-123');
+    assert.equal(polled.status, 'completed');
+    assert.equal(polled.result.text, 'QUEUED_TEXT');
+
+    const cancelled = await ocrService.cancelOcrJob('job-123');
+    assert.equal(cancelled.status, 'cancelled');
 
     const providers = await ocrService.getOcrProviders();
     assert.equal(providers[0].id, 'mock');

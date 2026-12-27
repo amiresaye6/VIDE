@@ -48,6 +48,8 @@ export default function WorkspacePage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [ocrLoadingFieldId, setOcrLoadingFieldId] = useState(null);
+  const [ocrQueueState, setOcrQueueState] = useState(null);
+  const activeOcrJobRef = useRef(null);
   const [ocrMessage, setOcrMessage] = useState(null);
   const [error, setError] = useState('');
   const [showShortcuts, setShowShortcuts] = useState(false);
@@ -91,8 +93,26 @@ export default function WorkspacePage() {
     chapters.find((c) => c.chapterIndex === activeChapterIdx) || chapters[0] || null;
   const currentPage = activeChapter?.pages?.[chapterPageIdx] || activeChapter?.pages?.[0] || null;
 
+  const cancelPendingOcrJob = useCallback((onlyFieldId = null) => {
+    const active = activeOcrJobRef.current;
+    if (!active) return;
+    if (onlyFieldId !== null && active.fieldId !== onlyFieldId) return;
+    const jobIdToCancel = active.jobId;
+    activeOcrJobRef.current = null;
+    setOcrLoadingFieldId(null);
+    setOcrQueueState(null);
+    if (jobIdToCancel) {
+      api.cancelOcrJob(jobIdToCancel).catch(() => {});
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => cancelPendingOcrJob();
+  }, [cancelPendingOcrJob]);
+
   useEffect(() => {
     if (!activeChapter) return;
+    cancelPendingOcrJob();
     const nextValues = { ...(activeChapter.entry?.values || {}) };
     const nextBoxes = normalizeBoxes(activeChapter.entry?.boxes || []);
     formValuesRef.current = nextValues;
@@ -101,7 +121,7 @@ export default function WorkspacePage() {
     setFormBoxes(nextBoxes);
     setValidationErrors({});
     setOcrMessage(null);
-  }, [activeChapterIdx, activeChapter?.chapterIndex]);
+  }, [activeChapterIdx, activeChapter?.chapterIndex, cancelPendingOcrJob]);
 
   const selectChapter = useCallback(
     (nextChapterIndex) => {
@@ -166,6 +186,8 @@ export default function WorkspacePage() {
     const field = fields.find((f) => f.id === box.fieldId);
     if (!field) return;
 
+    cancelPendingOcrJob();
+
     const { rotation = 0, ...canonicalBox } = box;
     const currentBoxes = formBoxesRef.current;
     const existingForField = currentBoxes.filter((b) => b.fieldId === canonicalBox.fieldId);
@@ -176,11 +198,15 @@ export default function WorkspacePage() {
     const nextBoxes = [...currentBoxes, newBox];
     formBoxesRef.current = nextBoxes;
     setFormBoxes(nextBoxes);
+
+    const token = Symbol('ocr-job');
+    activeOcrJobRef.current = { token, jobId: null, fieldId: field.id };
     setOcrLoadingFieldId(field.id);
+    setOcrQueueState({ status: 'queued', queuePosition: 0 });
     setOcrMessage(null);
 
     try {
-      const res = await api.ocrRegion({
+      const submitted = await api.submitOcrJob({
         project: decodedProject,
         filmId: filmNumber,
         filename: currentPage.filename,
@@ -195,6 +221,50 @@ export default function WorkspacePage() {
         },
       });
 
+      if (activeOcrJobRef.current?.token !== token) {
+        api.cancelOcrJob(submitted.jobId).catch(() => {});
+        return;
+      }
+
+      activeOcrJobRef.current = { token, jobId: submitted.jobId, fieldId: field.id };
+      setOcrQueueState({
+        status: submitted.status,
+        queuePosition: submitted.queuePosition || 0,
+      });
+
+      let finalJob = null;
+      const deadline = Date.now() + 180000;
+      while (Date.now() < deadline) {
+        if (activeOcrJobRef.current?.token !== token) return;
+        const statusRes = await api.getOcrJobStatus(submitted.jobId);
+        if (activeOcrJobRef.current?.token !== token) return;
+
+        setOcrQueueState({
+          status: statusRes.status,
+          queuePosition: statusRes.queuePosition || 0,
+        });
+
+        if (['completed', 'failed', 'cancelled'].includes(statusRes.status)) {
+          finalJob = statusRes;
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 450));
+      }
+
+      if (!finalJob) {
+        throw new Error('انتهت مهلة انتظار طلب OCR في قائمة الانتظار.');
+      }
+      if (finalJob.status === 'cancelled') {
+        const revertedBoxes = formBoxesRef.current.filter((b) => b !== newBox);
+        formBoxesRef.current = revertedBoxes;
+        setFormBoxes(revertedBoxes);
+        return;
+      }
+      if (finalJob.status === 'failed' || !finalJob.result) {
+        throw new Error(finalJob.error || 'فشلت عملية OCR.');
+      }
+
+      const res = finalJob.result;
       const extracted = String(res.text || '').trim();
       const currentRaw = String(formValuesRef.current[field.id] ?? '');
       const currentTrimmed = currentRaw.trim();
@@ -225,17 +295,23 @@ export default function WorkspacePage() {
 
       await persistChapter('draft', nextValues, formBoxesRef.current);
     } catch (err) {
+      if (activeOcrJobRef.current?.token !== token) return;
       const revertedBoxes = formBoxesRef.current.filter((b) => b !== newBox);
       formBoxesRef.current = revertedBoxes;
       setFormBoxes(revertedBoxes);
       setOcrMessage({ type: 'error', text: err.message });
     } finally {
-      setOcrLoadingFieldId(null);
-      setFocusTick((t) => t + 1);
+      if (activeOcrJobRef.current?.token === token) {
+        activeOcrJobRef.current = null;
+        setOcrLoadingFieldId(null);
+        setOcrQueueState(null);
+        setFocusTick((t) => t + 1);
+      }
     }
   };
 
   const handleClearActiveBox = async (fieldId) => {
+    cancelPendingOcrJob(fieldId);
     const nextBoxes = formBoxesRef.current.filter((b) => b.fieldId !== fieldId);
     formBoxesRef.current = nextBoxes;
     setFormBoxes(nextBoxes);
@@ -245,6 +321,7 @@ export default function WorkspacePage() {
   };
 
   const handleClearField = async (fieldId) => {
+    cancelPendingOcrJob(fieldId);
     const nextValues = { ...formValuesRef.current, [fieldId]: '' };
     const nextBoxes = formBoxesRef.current.filter((b) => b.fieldId !== fieldId);
     formValuesRef.current = nextValues;
@@ -311,6 +388,7 @@ export default function WorkspacePage() {
   );
 
   const handleClearChapter = () => {
+    cancelPendingOcrJob();
     formValuesRef.current = {};
     formBoxesRef.current = [];
     setFormValues({});
@@ -505,6 +583,7 @@ export default function WorkspacePage() {
           onBoxDrawn={handleBoxDrawn}
           onClearActiveBox={handleClearActiveBox}
           ocrBusy={ocrLoadingFieldId !== null}
+          ocrQueueState={ocrQueueState}
         />
 
         <DynamicEntryForm
@@ -542,6 +621,7 @@ export default function WorkspacePage() {
           onConfirmChapter={handleConfirmChapter}
           onClearChapter={handleClearChapter}
           ocrLoadingFieldId={ocrLoadingFieldId}
+          ocrQueueState={ocrQueueState}
           ocrMessage={ocrMessage}
           saving={saving}
           autoAdvanceChapter={autoAdvanceChapter}

@@ -53,6 +53,13 @@ class Settings:
     nuqta_timeout_seconds: float = 60.0
     nuqta_device: str = "auto"
     nuqta_max_new_tokens: int = 512
+    queue_backend: str = "sqlite"
+    queue_workers: int = 1
+    queue_max_size: int = 100
+    queue_db_path: Path = field(default_factory=lambda: (BASE_DIR / "data" / "ocr_queue.db").resolve())
+    job_ttl_seconds: int = 600
+    sync_wait_timeout_sec: float = 120.0
+    redis_url: str = ""
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -96,6 +103,14 @@ class Settings:
 
         nuqta_base_raw = os.environ.get("OCR_NUQTA_BASE_URL", "").strip()
 
+        queue_db_raw = os.environ.get("OCR_QUEUE_DB_PATH", str(BASE_DIR / "data" / "ocr_queue.db"))
+        queue_db_path = Path(queue_db_raw)
+        if not queue_db_path.is_absolute():
+            queue_db_path = (BASE_DIR / queue_db_path).resolve()
+        else:
+            queue_db_path = queue_db_path.resolve()
+        queue_db_path.parent.mkdir(parents=True, exist_ok=True)
+
         return cls(
             host=os.environ.get("OCR_HOST", "127.0.0.1").strip(),
             port=int(os.environ.get("OCR_PORT", "8001")),
@@ -122,4 +137,11 @@ class Settings:
             nuqta_timeout_seconds=float(os.environ.get("OCR_NUQTA_TIMEOUT", "60.0")),
             nuqta_device=os.environ.get("OCR_NUQTA_DEVICE", "auto").strip().lower(),
             nuqta_max_new_tokens=int(os.environ.get("OCR_NUQTA_MAX_NEW_TOKENS", "512")),
+            queue_backend=os.environ.get("OCR_QUEUE_BACKEND", "sqlite").strip().lower() or "sqlite",
+            queue_workers=max(1, int(os.environ.get("OCR_QUEUE_WORKERS", "1"))),
+            queue_max_size=max(1, int(os.environ.get("OCR_QUEUE_MAX_SIZE", "100"))),
+            queue_db_path=queue_db_path,
+            job_ttl_seconds=max(30, int(os.environ.get("OCR_JOB_TTL_SECONDS", "600"))),
+            sync_wait_timeout_sec=max(5.0, float(os.environ.get("OCR_SYNC_WAIT_TIMEOUT_SEC", "120.0"))),
+            redis_url=os.environ.get("OCR_REDIS_URL", "").strip(),
         )

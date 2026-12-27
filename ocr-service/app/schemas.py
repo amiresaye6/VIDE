@@ -4,6 +4,7 @@ from typing import Any, Literal, Optional
 from pydantic import BaseModel, Field
 
 OcrMode = Literal["printed", "handwriting", "auto"]
+JobStatus = Literal["queued", "processing", "completed", "failed", "cancelled"]
 
 
 class PreprocessOptions(BaseModel):
@@ -66,6 +67,34 @@ class WarmupPayload(BaseModel):
     options: dict[str, Any] = Field(default_factory=dict)
 
 
+class QueueStats(BaseModel):
+    backend: str
+    workers: int
+    queuedCount: int
+    processingCount: int
+    maxSize: int
+
+
+class JobSubmitResponse(BaseModel):
+    jobId: str
+    status: JobStatus
+    queuePosition: int = 0
+    provider: str
+    createdAt: str
+
+
+class JobStatusResponse(BaseModel):
+    jobId: str
+    status: JobStatus
+    queuePosition: int = 0
+    provider: str
+    createdAt: str
+    startedAt: Optional[str] = None
+    completedAt: Optional[str] = None
+    result: Optional[OcrResult] = None
+    error: Optional[str] = None
+
+
 class HealthResponse(BaseModel):
     status: str = "ok"
     defaultProvider: str
@@ -73,3 +102,4 @@ class HealthResponse(BaseModel):
     models_dir: str
     loaded_languages: list[str] = Field(default_factory=list)
     providers: list[ProviderInfo] = Field(default_factory=list)
+    queue: Optional[QueueStats] = None
