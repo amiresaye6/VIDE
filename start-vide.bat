@@ -36,6 +36,14 @@ if errorlevel 1 (
   echo [2/3] Local OCR service already listening on port %OCR_PORT_VAL%.
 )
 
+netstat -ano | findstr ":3000 " | findstr "LISTENING" >nul
+if not errorlevel 1 (
+  echo [ERROR] Port 3000 is already in use by a running server.
+  echo Run stop-vide.bat first to stop the old VIDE/OCR processes, then run start-vide.bat again.
+  pause
+  exit /b 1
+)
+
 echo [3/3] Starting VIDE Express server on 0.0.0.0:3000...
 echo Operators on the LAN can open http://^<server-ip^>:3000 in Chrome or Edge.
 node server/index.js
