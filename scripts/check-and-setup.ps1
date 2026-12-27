@@ -159,18 +159,25 @@ if ($venvOk) {
   }
 }
 
+$wheelsDir = Join-Path $RepoRoot 'ocr-service\wheels'
+$hasWheels = Test-Path $wheelsDir
+
 $ocrPackagesOk = $false
 if ($venvOk) {
-  & $venvPython -c "import fastapi, uvicorn, PIL, paddle, paddleocr" 2>$null
+  & $venvPython -c "import importlib.util; (importlib.util.find_spec('torch') and __import__('torch')); import fastapi, uvicorn, PIL, httpx, paddle, paddleocr" 2>$null
   if ($LASTEXITCODE -eq 0) {
     $ocrPackagesOk = $true
-    Write-Status 'OK' 'PaddleOCR Packages' 'fastapi, uvicorn, pillow, paddlepaddle, paddleocr importable'
+    Write-Status 'OK' 'PaddleOCR Packages' 'fastapi, uvicorn, pillow, httpx, paddlepaddle, paddleocr importable'
   } else {
     Write-Status 'MISSING' 'PaddleOCR Packages' 'Missing Python OCR packages in ocr-service\.venv'
     if (-not $CheckOnly) {
       Write-Host "  -> Installing ocr-service\requirements.txt..." -ForegroundColor Yellow
-      & $venvPython -m pip install --upgrade pip
-      & $venvPython -m pip install -r ocr-service\requirements.txt
+      if ($hasWheels) {
+        & $venvPython -m pip install --no-index --find-links $wheelsDir -r ocr-service\requirements.txt
+      } else {
+        & $venvPython -m pip install --upgrade pip
+        & $venvPython -m pip install -r ocr-service\requirements.txt
+      }
       if ($LASTEXITCODE -eq 0) { $ocrPackagesOk = $true }
     }
   }
@@ -188,6 +195,92 @@ if ($arModelOk -and $enModelOk) {
   if (-not $CheckOnly -and $ocrPackagesOk) {
     Write-Host "  -> Pre-caching Arabic + English PaddleOCR models (requires internet once)..." -ForegroundColor Yellow
     & $venvPython -c "import sys; sys.path.insert(0, 'ocr-service'); import main as m; m.get_engine('ar'); m.get_engine('en'); print('Models cached.')"
+  }
+}
+
+# 6b. Nuqta-Arabic-OCR 0.8B (if Nuqta is selected in .env or ocr-service\.env)
+$ocrEnvFile = Join-Path $RepoRoot 'ocr-service\.env'
+$ocrEnvExample = Join-Path $RepoRoot 'ocr-service\.env.example'
+if (-not (Test-Path $ocrEnvFile) -and -not $CheckOnly -and (Test-Path $ocrEnvExample)) {
+  Copy-Item $ocrEnvExample $ocrEnvFile
+  Write-Status 'INFO' 'ocr-service\.env' 'Created ocr-service\.env from .env.example'
+}
+
+$nuqtaEnabled = $false
+$nuqtaBaseUrl = ''
+foreach ($cfgPath in @((Join-Path $RepoRoot '.env'), $ocrEnvFile)) {
+  if (Test-Path $cfgPath) {
+    $rawCfg = Get-Content $cfgPath -Raw
+    if ($rawCfg -match '(?m)^(OCR_PROVIDER|OCR_DEFAULT_PROVIDER|OCR_FALLBACK_PROVIDER)[ \t]*=[ \t]*nuqta\b') {
+      $nuqtaEnabled = $true
+    }
+    if ($rawCfg -match '(?m)^OCR_NUQTA_BASE_URL[ \t]*=[ \t]*([^\r\n#]+)') {
+      $nuqtaBaseUrl = $Matches[1].Trim()
+    }
+  }
+}
+
+if ($nuqtaEnabled) {
+  if ($nuqtaBaseUrl) {
+    Write-Status 'OK' 'Nuqta Mode' "HTTP endpoint ($nuqtaBaseUrl)"
+  } else {
+    $hasNvidiaGpu = $false
+    try {
+      $gpus = Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue
+      if ($gpus | Where-Object { $_.Name -match 'NVIDIA' }) { $hasNvidiaGpu = $true }
+    } catch {}
+    if (-not $hasNvidiaGpu -and (Get-Command nvidia-smi -ErrorAction SilentlyContinue)) { $hasNvidiaGpu = $true }
+
+    $nuqtaPackagesOk = $false
+    if ($venvOk) {
+      & $venvPython -c "import torch, torchvision, transformers, accelerate" 2>$null
+      if ($LASTEXITCODE -eq 0) {
+        $nuqtaPackagesOk = $true
+        Write-Status 'OK' 'Nuqta Packages' 'torch, torchvision, transformers, accelerate importable'
+      } else {
+        Write-Status 'MISSING' 'Nuqta Packages' 'torch / torchvision / transformers / accelerate not installed in ocr-service\.venv'
+        if (-not $CheckOnly) {
+          Write-Host "  -> Installing Nuqta packages into ocr-service\.venv..." -ForegroundColor Yellow
+          if ($hasWheels) {
+            & $venvPython -m pip install --no-index --find-links $wheelsDir -r ocr-service\requirements-nuqta.txt
+          } elseif ($hasNvidiaGpu) {
+            & $venvPython -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cu126
+            if ($LASTEXITCODE -eq 0) {
+              & $venvPython -m pip install "transformers>=5.2.0" "accelerate>=1.0.0"
+            }
+          } else {
+            & $venvPython -m pip install -r ocr-service\requirements-nuqta.txt
+          }
+          if ($LASTEXITCODE -eq 0) { $nuqtaPackagesOk = $true }
+        }
+      }
+    }
+
+    $nuqtaCacheDir = Join-Path $RepoRoot 'ocr-service\models\nuqta'
+    $nuqtaCached = (Test-Path $nuqtaCacheDir) -and (
+      (Get-ChildItem -Path $nuqtaCacheDir -Filter '*.safetensors' -Recurse -ErrorAction SilentlyContinue | Measure-Object).Count -gt 0
+    )
+    if ($nuqtaCached) {
+      Write-Status 'OK' 'Nuqta Weights' 'Cached locally in ocr-service\models\nuqta'
+    } else {
+      Write-Status 'MISSING' 'Nuqta Weights' 'SalahALHaismawi/Nuqta-Arabic-OCR-0.8B not yet cached in ocr-service\models\nuqta'
+      if (-not $CheckOnly -and $nuqtaPackagesOk) {
+        Write-Host "  -> Pre-caching Nuqta-Arabic-OCR 0.8B into ocr-service\models\nuqta (requires internet once)..." -ForegroundColor Yellow
+        $prevOffline = $env:OCR_OFFLINE_ONLY
+        $prevHf = $env:HF_HUB_OFFLINE
+        $prevTf = $env:TRANSFORMERS_OFFLINE
+        $env:OCR_OFFLINE_ONLY = 'false'
+        $env:HF_HUB_OFFLINE = '0'
+        $env:TRANSFORMERS_OFFLINE = '0'
+        try {
+          & $venvPython -c "import sys; sys.path.insert(0, 'ocr-service'); from app.main import app; app.state.registry.get('nuqta').warmup('ar'); print('Nuqta cached.')"
+        } finally {
+          $env:OCR_OFFLINE_ONLY = $prevOffline
+          $env:HF_HUB_OFFLINE = $prevHf
+          $env:TRANSFORMERS_OFFLINE = $prevTf
+        }
+      }
+    }
   }
 }
 

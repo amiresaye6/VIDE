@@ -2,5 +2,9 @@ fastapi>=0.111.0
 uvicorn>=0.30.0
 pillow>=10.4.0
 python-multipart>=0.0.9
+httpx>=0.27.0
 paddlepaddle>=3.0.0
 paddleocr>=2.9.1
+
+# For local Nuqta-Arabic-OCR 0.8B Transformers inference, also install:
+#   pip install -r requirements-nuqta.txt

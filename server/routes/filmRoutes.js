@@ -36,8 +36,11 @@ router.get('/:project/films/:filmId/chapters', (req, res, next) => {
       'SELECT field_id AS fieldId, value FROM chapter_field_values WHERE chapter_entry_id = ?'
     );
     const getBoxesStmt = db.prepare(
-      `SELECT field_id AS fieldId, page_filename AS pageFilename, x, y, width, height
-       FROM chapter_ocr_boxes WHERE chapter_entry_id = ?`
+      `SELECT id, field_id AS fieldId, selection_order AS selectionOrder,
+              page_filename AS pageFilename, x, y, width, height
+       FROM chapter_ocr_boxes
+       WHERE chapter_entry_id = ?
+       ORDER BY selection_order ASC, id ASC`
     );
 
     const chapters = parsed.chapters.map((ch) => {
@@ -190,19 +193,26 @@ router.put('/:project/films/:filmId/chapters/:chapterIndex', (req, res, next) =>
 
       db.prepare('DELETE FROM chapter_ocr_boxes WHERE chapter_entry_id = ?').run(entry.id);
       const insertBox = db.prepare(
-        `INSERT INTO chapter_ocr_boxes (chapter_entry_id, field_id, page_filename, x, y, width, height)
-         VALUES (?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(chapter_entry_id, field_id) DO UPDATE SET
-           page_filename = excluded.page_filename,
-           x = excluded.x, y = excluded.y, width = excluded.width, height = excluded.height`
+        `INSERT INTO chapter_ocr_boxes (
+           chapter_entry_id, field_id, selection_order, page_filename, x, y, width, height
+         )
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
       );
 
+      const orderByField = new Map();
       for (const b of boxes) {
         const fid = Number(b.fieldId);
         if (!validFieldIds.has(fid) || !b.pageFilename) continue;
+        const nextOrder = (orderByField.get(fid) || 0) + 1;
+        const selectionOrder =
+          Number.isInteger(b.selectionOrder) && b.selectionOrder > 0
+            ? b.selectionOrder
+            : nextOrder;
+        orderByField.set(fid, Math.max(nextOrder, selectionOrder));
         insertBox.run(
           entry.id,
           fid,
+          selectionOrder,
           String(b.pageFilename),
           Number(b.x) || 0,
           Number(b.y) || 0,

@@ -1,0 +1,7 @@
+# Local Transformers inference dependencies for Nuqta-Arabic-OCR 0.8B
+# For NVIDIA CUDA GPUs, install PyTorch CUDA wheels first:
+#   pip install torch torchvision --index-url https://download.pytorch.org/whl/cu126
+transformers>=5.2.0
+accelerate>=1.0.0
+torch>=2.5.0
+torchvision

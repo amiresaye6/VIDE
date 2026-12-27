@@ -6,8 +6,11 @@
   "scripts": {
     "dev:server": "node server/index.js",
     "dev:client": "npm --prefix client run dev",
+    "clean": "node -e \"const fs=require('fs'); for (const p of ['client/dist','client/node_modules/.vite']) fs.rmSync(p,{recursive:true,force:true});\"",
     "build": "npm --prefix client run build",
+    "rebuild": "npm run clean && npm run build",
     "start": "node server/index.js",
+    "test": "node --test server/tests/*.test.js",
     "test:parser": "node --test server/tests/chapterParser.test.js"
   },
   "dependencies": {

@@ -1,6 +1,7 @@
 # VIDE
 Visual Indexing &amp; Data Extraction
 
+start updating.
 **System Requirements & Architecture Specification**
 
 ## 1. Executive Summary & Core Vision

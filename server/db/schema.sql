@@ -61,12 +61,12 @@ CREATE TABLE IF NOT EXISTS chapter_ocr_boxes (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   chapter_entry_id INTEGER NOT NULL REFERENCES chapter_entries(id) ON DELETE CASCADE,
   field_id INTEGER NOT NULL REFERENCES contract_fields(id) ON DELETE CASCADE,
+  selection_order INTEGER NOT NULL DEFAULT 1,
   page_filename TEXT NOT NULL,
   x REAL NOT NULL,
   y REAL NOT NULL,
   width REAL NOT NULL,
-  height REAL NOT NULL,
-  UNIQUE(chapter_entry_id, field_id)
+  height REAL NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS export_logs (

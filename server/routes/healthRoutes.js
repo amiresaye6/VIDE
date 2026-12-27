@@ -4,7 +4,7 @@ const fs = require('fs');
 const config = require('../config');
 const { getDb } = require('../db/database');
 const { checkArchiveRootAccessible, listProjectsFromDisk } = require('../services/fsScanner');
-const { checkOcrHealth } = require('../services/ocrService');
+const { checkOcrHealth, getOcrProviders, warmupOcr } = require('../services/ocrService');
 
 const router = express.Router();
 
@@ -57,22 +57,23 @@ router.get('/', async (req, res, next) => {
   }
 });
 
-router.post('/ocr-warmup', async (req, res, next) => {
+router.get('/ocr-providers', async (req, res, next) => {
+  try {
+    const providers = await getOcrProviders();
+    res.json({ providers });
+  } catch (err) {
+    res.status(502).json({ error: err.message });
+  }
+});
+
+router.post('/ocr-warmup', async (req, res) => {
   try {
     const lang = req.body?.lang || 'ar';
-    const formData = new FormData();
-    formData.append('lang', lang);
-    const r = await fetch(`${config.ocrServiceUrl}/warmup`, {
-      method: 'POST',
-      body: formData,
-    });
-    if (!r.ok) {
-      return res.status(502).json({ ok: false, error: `OCR warmup failed: HTTP ${r.status}` });
-    }
-    const data = await r.json();
+    const provider = req.body?.provider || null;
+    const data = await warmupOcr(lang, provider);
     res.json({ ok: true, ...data });
   } catch (err) {
-    next(err);
+    res.status(502).json({ ok: false, error: err.message });
   }
 });
 

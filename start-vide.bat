@@ -3,7 +3,7 @@ setlocal
 cd /d "%~dp0"
 
 echo ==================================================
-echo   VIDE v1 - Visual Indexing & Data Extraction
+echo   VIDE v1 - Visual Indexing ^& Data Extraction
 echo   100%% Offline LAN Web Application
 echo ==================================================
 
@@ -15,10 +15,26 @@ if not exist "client\dist\index.html" (
     pause
     exit /b 1
   )
+) else (
+  echo [1/3] Offline React frontend already built.
 )
 
-echo [2/3] Starting local PaddleOCR service on 127.0.0.1:8001...
-start "VIDE PaddleOCR Worker" /min "%~dp0ocr-service\.venv\Scripts\python.exe" "%~dp0ocr-service\main.py"
+set "OCR_OFFLINE_ONLY=true"
+set "HF_HUB_OFFLINE=1"
+set "TRANSFORMERS_OFFLINE=1"
+
+set "OCR_PORT_VAL=8001"
+if exist "ocr-service\.env" (
+  for /f "tokens=1,* delims==" %%A in ('findstr /R /C:"^OCR_PORT=." "ocr-service\.env" 2^>nul') do set "OCR_PORT_VAL=%%B"
+)
+
+netstat -ano | findstr ":%OCR_PORT_VAL% " | findstr "LISTENING" >nul
+if errorlevel 1 (
+  echo [2/3] Starting decoupled local OCR service ^(100%% offline^) on 127.0.0.1:%OCR_PORT_VAL%...
+  start "VIDE OCR Service" /min "%~dp0ocr-service\.venv\Scripts\python.exe" "%~dp0ocr-service\main.py"
+) else (
+  echo [2/3] Local OCR service already listening on port %OCR_PORT_VAL%.
+)
 
 echo [3/3] Starting VIDE Express server on 0.0.0.0:3000...
 echo Operators on the LAN can open http://^<server-ip^>:3000 in Chrome or Edge.
