@@ -9,7 +9,7 @@ function buildAuthHeaders() {
 
 async function checkOcrHealth() {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 3000);
+  const timeout = setTimeout(() => controller.abort(), 8000);
   try {
     const res = await fetch(`${config.ocrServiceUrl}/health`, {
       headers: buildAuthHeaders(),

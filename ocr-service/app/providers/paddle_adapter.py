@@ -27,15 +27,11 @@ class PaddleOcrProvider(OcrProvider):
         self._lock = threading.Lock()
 
     def is_available(self) -> tuple[bool, Optional[str]]:
-        try:
-            # On Windows, torch must be imported before paddle/paddlex to avoid DLL conflicts
-            if importlib.util.find_spec("torch") is not None:
-                import torch  # noqa: F401
-            import paddleocr  # noqa: F401
-
-            return True, None
-        except Exception as exc:
-            return False, f"paddleocr unavailable: {exc}"
+        if importlib.util.find_spec("paddle") is None:
+            return False, "paddlepaddle is not installed"
+        if importlib.util.find_spec("paddleocr") is None:
+            return False, "paddleocr is not installed"
+        return True, None
 
     def loaded_models(self) -> list[str]:
         return list(self._engines.keys())
